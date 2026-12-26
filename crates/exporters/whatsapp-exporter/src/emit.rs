@@ -28,7 +28,8 @@ use std::path::{Path, PathBuf};
 const EXPORT_SOURCE: &str = message_crate_core::Exporter::Whatsapp.source_id();
 const EXPORT_TOOL: &str = "WhatsApp Chat Exporter";
 /// The release of the fork the reader is written for, which is the one the
-/// app downloads. A `wtsexporter` installed by hand may be a later one.
+/// app downloads. Where the app has no download, such as Linux on ARM, the
+/// `wtsexporter` that ran may be another build.
 pub(crate) const EXPORT_TOOL_VERSION: &str = crate::wtsexporter::WTSEXPORTER_RELEASE;
 
 /// The extra flag `ingest_chat` sets on a group event the fork gave a text,
@@ -563,12 +564,11 @@ fn resolve_media_file(
     if hint.is_absolute() {
         candidates.push(hint.to_path_buf());
     } else if let Some(base_path) = media_base_path(media_base) {
-        let base_path = base_path.as_path();
         if base_path.is_absolute() {
             candidates.push(base_path.join(hint));
         }
         for root in media_search_roots {
-            candidates.push(root.join(base_path).join(hint));
+            candidates.push(root.join(&base_path).join(hint));
         }
         for root in media_search_roots {
             candidates.push(root.join(hint));
@@ -598,16 +598,21 @@ fn allowed_media_roots(media_base: Option<&str>, media_search_roots: &[PathBuf])
 /// A chat's `media_base` as a directory. wtsexporter writes a media
 /// directory it was given by an absolute path as a `file:///` address,
 /// `file:///home/ada/WhatsApp/` or `file:///C:/Users/ada/WhatsApp/`, with
-/// nothing percent-encoded, and each media path relative to it. Any other
-/// base is a path already.
+/// nothing percent-encoded, and each media path relative to it. It drops
+/// every leading slash, so on Windows a network share, `\\nas\backup`, is
+/// written `file:///nas/backup/`. Any other base is a path already.
 fn media_base_path(media_base: Option<&str>) -> Option<PathBuf> {
     let base = media_base.and_then(ir::trimmed)?;
     let Some(rest) = base.strip_prefix("file:///") else {
         return Some(PathBuf::from(base));
     };
-    // A drive letter starts a Windows path; anything else lost its leading `/`.
+    // A drive letter starts a Windows path. Anything else lost its leading
+    // slashes: the two of a network share on Windows, the one of a root
+    // elsewhere.
     if rest.as_bytes().get(1) == Some(&b':') {
         Some(PathBuf::from(rest))
+    } else if cfg!(windows) {
+        Some(PathBuf::from(format!("//{rest}")))
     } else {
         Some(PathBuf::from(format!("/{rest}")))
     }
@@ -910,9 +915,15 @@ mod tests {
 
     #[test]
     fn a_file_address_base_is_read_as_a_path() {
+        // No drive letter: a root, or on Windows a network share.
+        let rooted = if cfg!(windows) {
+            "//nas/backup/WhatsApp/"
+        } else {
+            "/nas/backup/WhatsApp/"
+        };
         assert_eq!(
-            media_base_path(Some("file:///home/ada/WhatsApp/")),
-            Some(PathBuf::from("/home/ada/WhatsApp/"))
+            media_base_path(Some("file:///nas/backup/WhatsApp/")),
+            Some(PathBuf::from(rooted))
         );
         assert_eq!(
             media_base_path(Some("file:///C:/Users/ada/WhatsApp/")),

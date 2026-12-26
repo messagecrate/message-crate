@@ -15,8 +15,8 @@ pub use pin::{WTSEXPORTER_RELEASE, WTSEXPORTER_REPO, WtsexporterFile, pinned_wts
 
 /// Where a copy of `wtsexporter` put in the Tools Directory by hand comes
 /// from: a `wtsexporter_<platform>` file of Message Crate's fork at the
-/// pinned release, the first whose `key_id` and `reply` are whole ids on an
-/// iPhone, which a quoted reply is linked by, renamed to the name
+/// pinned release. Its `key_id` and `reply` are whole ids on an iPhone,
+/// which a quoted reply is linked by. The file is renamed to the name
 /// `resolve_wtsexporter` looks for. Upstream records no sender ids, group
 /// members or `reaction_details`, each reaction under the reactor's id.
 fn release_file_hint() -> String {
@@ -426,7 +426,7 @@ fn keep_media_out_of(out_dir: &Path, args: &WtsexporterArgs) -> Result<()> {
     };
     let placeholder = out_dir.join(name);
     std::fs::create_dir_all(&placeholder)
-        .with_context(|| format!("create {}", placeholder.display()))
+        .map_err(|err| scratch_write_error(err, format!("create {}", placeholder.display())))
 }
 
 /// Whether wtsexporter extracts WhatsApp's files from an iPhone backup into

@@ -196,7 +196,7 @@ The app keeps the pinned file, whoever put it there.
 
 #### Linux on ARM
 
-The app has no download of `wtsexporter` for Linux on ARM.
+The fork's release has a `wtsexporter` for Linux on ARM, but the app doesn't download it yet, so there it is installed by hand.
 The Import form says the app has no download of it for this computer, and offers no **Try again**, because nothing can be downloaded.
 A `wtsexporter` built from the fork's release with `pipx`, which needs Python 3, works instead, linked into the Tools Directory:
 
