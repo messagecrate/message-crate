@@ -561,7 +561,7 @@ fn photo_only_chat() -> serde_json::Value {
     })
 }
 
-/// Ingest gives a media attachment no size, so the progress byte total,
+/// Ingest gives a media file it found no size, so the progress byte total,
 /// and the headroom check made from the same sizes, count each media file
 /// by its size on disk (#3057). With two files, the total sent after the
 /// first is copied already holds the second.
@@ -597,6 +597,70 @@ fn media_files_count_their_size_on_disk_in_the_byte_total() {
             .all(|&(_, _, bytes_total)| bytes_total == 2234),
         "{totals:?}"
     );
+}
+
+/// The one attachment of [`photo_only_chat`] after a conversion from `dir`,
+/// where WhatsApp recorded 2048 bytes for the photo.
+fn photo_recorded_as_2048_bytes(dir: &std::path::Path, convert_run: ConvertRun) -> ir::Attachment {
+    let mut chat = photo_only_chat();
+    chat["15555550122@s.whatsapp.net"]["messages"]["K1"]["file_size"] = 2048.into();
+    let json_path = dir.join("result.json");
+    fs::write(&json_path, chat.to_string()).expect("write json");
+    let out = dir.join("out");
+    convert_export(ConvertExportArgs {
+        json_path: &json_path,
+        output: &out,
+        media_search_roots: &[dir.to_path_buf()],
+        owner_identity: None,
+        backup_taken_at_unix_ms: None,
+        convert_run,
+    })
+    .expect("convert");
+    let document = ir_format::read_conversation_json(&out.join("+15555550122__whatsapp.json"))
+        .expect("read back");
+    document.messages[0].attachments[0].clone()
+}
+
+/// A media file that is not in the backup has nothing on disk to measure,
+/// so its attachment has the size WhatsApp recorded, which the fork writes
+/// as `file_size`. Without it a missing photo has no size at all.
+#[test]
+fn a_media_file_not_found_has_the_size_whatsapp_recorded() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let attachment = photo_recorded_as_2048_bytes(dir.path(), ConvertRun::default());
+    assert_eq!(attachment.missing_reason.as_deref(), Some("file_missing"));
+    assert_eq!(attachment.size_bytes, Some(2048));
+}
+
+/// A run that copies no attachment files measures none, so each attachment
+/// has the size WhatsApp recorded, whether or not its file is in the backup.
+#[test]
+fn a_media_file_not_copied_has_the_size_whatsapp_recorded() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("photo.jpg"), b"fake-jpeg").expect("write media");
+    let attachment = photo_recorded_as_2048_bytes(
+        dir.path(),
+        ConvertRun {
+            transforms: message_crate_core::ExportTransforms {
+                files: message_crate_core::AttachmentFiles::Skip,
+                ..message_crate_core::ExportTransforms::none()
+            },
+            ..ConvertRun::default()
+        },
+    );
+    assert_eq!(attachment.missing_reason.as_deref(), Some("not_copied"));
+    assert_eq!(attachment.size_bytes, Some(2048));
+}
+
+/// A media file that is copied has the size of the file copied, not the
+/// size WhatsApp recorded: the file on disk is what the import holds.
+#[test]
+fn a_media_file_copied_has_its_size_on_disk() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("photo.jpg"), b"fake-jpeg").expect("write media");
+    let attachment = photo_recorded_as_2048_bytes(dir.path(), ConvertRun::default());
+    assert_eq!(attachment.missing_reason, None);
+    assert_eq!(attachment.size_bytes, Some(9));
 }
 
 /// A media file that is not found stays on the message, marked

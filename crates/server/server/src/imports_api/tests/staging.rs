@@ -657,3 +657,134 @@ async fn append_with_a_found_file_fills_in_the_missing_attachment() {
     assert!(assets_path.is_some());
     assert_eq!(missing_reason, &None);
 }
+
+/// A photo whose file is not in the backup, as a WhatsApp import writes
+/// it: no path, a name, and the size WhatsApp recorded when the exporter
+/// gives one.
+fn pathless_attachment(size_bytes: Option<u64>) -> Attachment {
+    Attachment {
+        path: None,
+        size_bytes,
+        missing_reason: Some("file_missing".into()),
+        ..attachment("unused", "photo.jpg", "image/jpeg")
+    }
+}
+
+/// Import one message once for each entry of `copies`, each copy holding
+/// one [`pathless_attachment`] per size, and return the size of each
+/// attachment row the message then holds. The copies go in one import
+/// each, or all in one import when `one_import` is set.
+async fn sizes_after_imports(copies: &[&[Option<u64>]], one_import: bool) -> Vec<Option<i64>> {
+    let tmp = TempDir::new().unwrap();
+    let db = tmp.path().join("messagecrate.db");
+    let assets = tmp.path().join("assets");
+    let options = ImportOptions::fixed(FixedImportArgs {
+        assets_dir: &assets,
+        asset_root: Some(tmp.path()),
+        mode: ImportMode::Append,
+        source: "whatsapp",
+        account_id: TEST_ACCOUNT,
+        import_id: None,
+        phone_country: None,
+        now: crate::test_support::fixed_instant(),
+    });
+    let files: Vec<_> = copies
+        .iter()
+        .enumerate()
+        .map(|(copy, sizes)| {
+            let message = sizes.iter().fold(
+                message_line("g-photo", "").sender("+15555550123"),
+                |message, size| message.attachment(pathless_attachment(*size)),
+            );
+            write_jsonl(
+                tmp.path(),
+                &format!("copy-{copy}.jsonl"),
+                &format!(
+                    "{}\n{}\n",
+                    conversation_header("whatsapp", "+15555550123")
+                        .participant("+15555550123", None),
+                    message
+                ),
+            )
+        })
+        .collect();
+    if one_import {
+        import_jsonl_files(&db, &files, &options).await.unwrap();
+    } else {
+        for file in &files {
+            import_jsonl_files(&db, std::slice::from_ref(file), &options)
+                .await
+                .unwrap();
+        }
+    }
+    let (_pool, mut conn) = open_verify(&db).await;
+    sqlx::query_scalar(
+        r"
+        SELECT a.size_bytes
+        FROM attachments a
+        JOIN messages m ON m.id = a.message_id
+        WHERE m.guid = 'g-photo'
+        ORDER BY a.id
+        ",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap()
+}
+
+/// A WhatsApp attachment with no file had no size until wtsexporter wrote
+/// the one WhatsApp recorded. Importing the backup again with the size is
+/// the same attachment given its size, not a second attachment, whether
+/// the two copies come in two imports or in one.
+#[tokio::test]
+async fn append_with_a_size_gives_it_to_the_attachment_stored_without_one() {
+    let copies: &[&[Option<u64>]] = &[&[None], &[Some(2048)]];
+    assert_eq!(sizes_after_imports(copies, false).await, [Some(2048)]);
+    assert_eq!(sizes_after_imports(copies, true).await, [Some(2048)]);
+}
+
+/// A copy that records no size, such as one an older wtsexporter wrote,
+/// does not say the attachment is another one, and takes no size away.
+#[tokio::test]
+async fn append_without_a_size_keeps_the_attachment_and_its_size() {
+    let copies: &[&[Option<u64>]] = &[&[Some(2048)], &[None]];
+    assert_eq!(sizes_after_imports(copies, false).await, [Some(2048)]);
+    assert_eq!(sizes_after_imports(copies, true).await, [Some(2048)]);
+}
+
+/// Two attachments with no path that record different sizes are two
+/// attachments, as every other field that differs makes them.
+#[tokio::test]
+async fn append_with_another_size_is_another_attachment() {
+    assert_eq!(
+        sizes_after_imports(&[&[Some(2048)], &[Some(4096)]], false).await,
+        [Some(2048), Some(4096)]
+    );
+}
+
+/// Where a message has several attachments alike but for their size,
+/// nothing says which size belongs to which. The same copy imported again
+/// changes nothing: the one without a size does not take the other's.
+#[tokio::test]
+async fn append_of_the_same_alike_attachments_changes_no_size() {
+    let copy: &[Option<u64>] = &[None, Some(2048)];
+    assert_eq!(
+        sizes_after_imports(&[copy, copy], false).await,
+        [None, Some(2048)]
+    );
+}
+
+/// Several alike attachments are compared size and all, so a copy's
+/// attachment is kept beside the stored ones and no stored one takes a
+/// size that may be another's. A copy with one more attachment adds it.
+#[tokio::test]
+async fn append_of_alike_attachments_gives_none_anothers_size() {
+    assert_eq!(
+        sizes_after_imports(&[&[None, None], &[Some(2048), Some(4096)]], false).await,
+        [None, None, Some(2048), Some(4096)]
+    );
+    assert_eq!(
+        sizes_after_imports(&[&[Some(2048)], &[None, Some(2048)]], false).await,
+        [Some(2048), None]
+    );
+}

@@ -418,12 +418,12 @@ nvm use 24
 
 **4. Optional helpers**
 
-`wtsexporter` comes from Message Crate's fork at release `0.14.0-mc.1`, because
+`wtsexporter` comes from Message Crate's fork at release `0.14.0-mc.3`, because
 only the fork records who sent each WhatsApp message and who is in each group.
 
 ```bash
 sudo apt install -y pipx && pipx ensurepath
-pipx install --force "whatsapp-chat-exporter[android_backup,crypt15] @ https://github.com/messagecrate/WhatsApp-Chat-Exporter/archive/refs/tags/0.14.0-mc.1.tar.gz"   # wtsexporter
+pipx install --force "whatsapp-chat-exporter[android_backup,crypt15] @ https://github.com/messagecrate/WhatsApp-Chat-Exporter/archive/refs/tags/0.14.0-mc.3.tar.gz"   # wtsexporter
 mkdir -p ~/message-crate/tools && ln -sf "$(pipx environment --value PIPX_BIN_DIR)/wtsexporter" ~/message-crate/tools/  # used only where the app has no download (Linux on ARM); elsewhere the app downloads the pinned file over it
 pipx install sqlite-web                                          # --sqlweb on port 8081
 cargo install cargo-llvm-cov --locked                             # ./scripts/coverage.sh

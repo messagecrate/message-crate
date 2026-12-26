@@ -293,10 +293,10 @@ carry their date on the heading.
 ### Design
 
 - 2026-12-25: **A WhatsApp import reads a newer wtsexporter, and a backup
-  imported before can come in a second time.** The app now downloads
-  release `0.14.0-mc.1` of Message Crate's fork of WhatsApp Chat Exporter,
-  which is the original's 0.14.0 with the fork's sender, member, reaction
-  and group event fields. It brings the original's fixes: captions on
+  imported before can come in a second time.** The app now downloads a
+  release of Message Crate's fork of WhatsApp Chat Exporter that is the
+  original's 0.14.0 with the fork's sender, member, reaction and group
+  event fields. It brings the original's fixes: captions on
   Android videos and documents are kept, the first media message of an
   Android backup has its file, and two security fixes. On an iPhone the id
   of each WhatsApp message is now the whole id, where it was the first 17
@@ -1048,6 +1048,26 @@ carry their date on the heading.
 
 #### Importing
 
+- 2026-12-26: **A reaction to several WhatsApp photos sent together is no
+  longer lost on an iPhone backup.** Photos and videos sent together are
+  one album, and WhatsApp stores a reaction to the album apart from any one
+  photo. The newer wtsexporter left that reaction out. It is now on the
+  album's first photo or video. In one backup of about 128,000 messages
+  that was 78 of 3,644 reactions. A backup imported before gains these
+  reactions when it is imported again.
+- 2026-12-26: **A WhatsApp attachment with no file has its size.** WhatsApp
+  keeps the size of each photo, video and document with its message, but
+  the import took a size only by measuring the file. An attachment whose
+  file the import could not find, and every attachment of an import that
+  copies no attachment files, had no size, so a search by attachment size
+  could not find it. The app now downloads release `0.14.0-mc.3` of Message
+  Crate's fork of WhatsApp Chat Exporter, which writes the size WhatsApp
+  recorded, and the import uses it where there is no file to measure. A
+  file that is copied still has the size of the file copied. A backup
+  imported before gains the sizes when it is imported again. There are two
+  limits. Media that wtsexporter itself reports as missing from the backup
+  still gets no attachment, so it has no size either. **Settings →
+  Storage** adds a recorded size to its totals, though no file is stored.
 - 2026-12-25: **A WhatsApp import with a media folder no longer fails with
   the downloaded wtsexporter.** The app passed the folder to wtsexporter
   with the short option `-m`, and the wtsexporter it downloads stopped at

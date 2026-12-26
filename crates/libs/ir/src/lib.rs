@@ -711,7 +711,10 @@ pub struct Attachment {
     pub transcription: Option<String>,
     /// iMessage sticker effect name.
     pub sticker_effect: Option<String>,
-    /// On-disk / stored asset length in bytes (not file contents).
+    /// On-disk / stored asset length in bytes (not file contents). For an
+    /// attachment with a [`missing_reason`](Self::missing_reason), the
+    /// payload's length, or the size the source recorded when there was no
+    /// payload to measure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
     /// None when the attachment was imported; set only when bytes were
@@ -971,9 +974,12 @@ pub struct PendingAttachment {
     pub digest_sha256: Option<String>,
     /// Optional SMIL/content-location name.
     pub name_hint: Option<String>,
-    /// Length of the decoded payload in bytes; `None` when the exporter
-    /// does not hold the payload. Recorded whether or not the run copies
-    /// the payload, so a run that copies no attachments still writes it.
+    /// Length of the decoded payload in bytes when the exporter holds the
+    /// payload, recorded whether or not the run copies it, so a run that
+    /// copies no attachments still writes it. For an exporter whose
+    /// payloads are files the writer measures, the size the source app
+    /// recorded for a file that is not there to measure. `None` when
+    /// neither is known.
     pub size_bytes: Option<u64>,
 }
 

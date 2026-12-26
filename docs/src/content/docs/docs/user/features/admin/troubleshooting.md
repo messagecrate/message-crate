@@ -162,7 +162,7 @@ When the download failed, the reason on the Import form says why, and [The downl
 **Try again** on the Import form downloads it again.
 
 Without a working connection, a copy downloaded on another computer works too.
-The app downloads release `0.14.0-mc.1` of Message Crate's fork of WhatsApp Chat Exporter, from [its release page](https://github.com/messagecrate/WhatsApp-Chat-Exporter/releases/tag/0.14.0-mc.1), one file per computer:
+The app downloads release `0.14.0-mc.3` of Message Crate's fork of WhatsApp Chat Exporter, from [its release page](https://github.com/messagecrate/WhatsApp-Chat-Exporter/releases/tag/0.14.0-mc.3), one file per computer:
 
 | Computer | File |
 |---|---|
@@ -190,7 +190,7 @@ The file put there must be this release's file for the computer, unchanged, beca
 The app checks the file's SHA-256 checksum against the one it carries.
 A `wtsexporter` with any other contents isn't used, whether it is another build or a copy still being copied in.
 The Import form and **Settings → System** show it as not found until the whole file is in place, and the app downloads the pinned file over it.
-When that download fails, its reason starts with `The wtsexporter in the Tools Directory is not the file of release 0.14.0-mc.1`.
+When that download fails, its reason starts with `The wtsexporter in the Tools Directory is not the file of release 0.14.0-mc.3`.
 The app keeps the pinned file, whoever put it there.
 [Settings → System](/docs/user/features/settings/system/#media) states the rule.
 
@@ -201,7 +201,7 @@ The Import form says the app has no download of it for this computer, and offers
 A `wtsexporter` built from the fork's release with `pipx`, which needs Python 3, works instead, linked into the Tools Directory:
 
 ```bash title="Install wtsexporter on Linux on ARM"
-pipx install --force "whatsapp-chat-exporter[android_backup,crypt15] @ https://github.com/messagecrate/WhatsApp-Chat-Exporter/archive/refs/tags/0.14.0-mc.1.tar.gz"
+pipx install --force "whatsapp-chat-exporter[android_backup,crypt15] @ https://github.com/messagecrate/WhatsApp-Chat-Exporter/archive/refs/tags/0.14.0-mc.3.tar.gz"
 ln -sf "$(pipx environment --value PIPX_BIN_DIR)/wtsexporter" ~/message-crate/tools/
 ```
 
