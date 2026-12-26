@@ -75,7 +75,7 @@ impl FixtureDb {
             .expect("message rows")
             .map(|row| row.expect("a message row"))
             .collect();
-        // The stream repeats a row once per attachment join; keep the first.
+        // The stream repeats a row once per chat it is joined to; keep the first.
         out.sort_by_key(|message| message.rowid);
         out.dedup_by_key(|message| message.rowid);
         out

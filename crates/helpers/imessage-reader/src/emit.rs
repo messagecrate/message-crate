@@ -79,7 +79,7 @@ pub(crate) fn stream_export(session: &MailSession) -> Result<(), RuntimeError> {
     for message in Message::rows(&mut statement, [])? {
         let msg = message?;
         seen += 1;
-        // The stream repeats a row once per attachment join; keep the first.
+        // The stream repeats a row once per chat it is joined to; keep the first.
         if msg.rowid == last_row {
             continue;
         }

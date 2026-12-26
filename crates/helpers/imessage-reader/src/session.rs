@@ -1,16 +1,19 @@
 //! Session caches (chats, handles, contacts, tapbacks).
 //!
-//! Addresses and chat members come from the reader's own reads of
-//! `handle(ROWID, id, country)` and `chat_handle_join`, never from the handle
-//! loaders of `imessage-database`. Those are built for exports a person
-//! reads: they group every address of one person, map handle 0 to "Me", and
-//! have no entry for a chat with no handle rows. The library still reads the
-//! chats, the message bodies and the attachments.
+//! Addresses come from the reader's own read of `handle(ROWID, id, country)`,
+//! never from the handle loaders of `imessage-database`. Those are built for
+//! exports a person reads: they group every address of one person, map
+//! handle 0 to "Me", and do not load `country`. The library reads the chats,
+//! each chat's members as `chat_handle_join` lists them, the message bodies
+//! and the attachments.
 
 use std::collections::{BTreeSet, HashMap};
 
 use imessage_database::{
-    tables::{capabilities::Capabilities, chat::Chat, messages::Message, table::ME},
+    tables::{
+        capabilities::Capabilities, chat::Chat, chat_handle::ChatToHandle, messages::Message,
+        table::ME,
+    },
     util::platform::Platform,
 };
 use rusqlite::Connection;
@@ -77,7 +80,7 @@ impl MailSession {
         let chat_styles = chat_styles(db);
 
         options.setup_step(2, CACHE_STEPS, "Caching chatrooms");
-        let chat_members = chat_members(db)?;
+        let chat_members = ChatToHandle::participants_by_chat(db)?;
 
         options.setup_step(3, CACHE_STEPS, "Caching participants");
         let Handles {
@@ -264,18 +267,6 @@ fn country_code(raw: &str) -> Option<String> {
     let raw = raw.trim();
     (raw.len() == 2 && raw.bytes().all(|b| b.is_ascii_alphabetic()))
         .then(|| raw.to_ascii_uppercase())
-}
-
-/// The handle rowids `chat_handle_join` lists for each chat.
-fn chat_members(db: &Connection) -> Result<HashMap<i32, BTreeSet<i32>>, RuntimeError> {
-    let mut statement = db.prepare("SELECT chat_id, handle_id FROM chat_handle_join")?;
-    let rows = statement.query_map([], |row| Ok((row.get::<_, i32>(0)?, row.get::<_, i32>(1)?)))?;
-    let mut out: HashMap<i32, BTreeSet<i32>> = HashMap::new();
-    for row in rows {
-        let (chat_id, handle_id) = row?;
-        out.entry(chat_id).or_default().insert(handle_id);
-    }
-    Ok(out)
 }
 
 /// Apple's `chat.style` by chat rowid. An older database without the
