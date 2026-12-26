@@ -374,7 +374,10 @@ fn wtsexporter_command(
     }
     push_opt(&mut cmd, "-b", paths.backup.as_deref());
     push_opt(&mut cmd, "-w", paths.wa.as_deref());
-    push_opt(&mut cmd, "-m", paths.media.as_deref());
+    // The long form, never `-m`: the downloaded program is built with Nuitka,
+    // which takes `-m` as Python's own option and stops with "the program
+    // tried to call itself with '-m' argument" before wtsexporter starts.
+    push_opt(&mut cmd, "--media", paths.media.as_deref());
     if args.is_business_app {
         cmd.arg("--business");
     }

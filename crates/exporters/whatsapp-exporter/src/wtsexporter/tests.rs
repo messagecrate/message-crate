@@ -135,7 +135,7 @@ fn ios_files_args(db: &Path, contacts: &Path, media: &Path) -> Vec<String> {
         text(db),
         "-w".to_string(),
         text(contacts),
-        "-m".to_string(),
+        "--media".to_string(),
         text(media),
     ]
 }
@@ -173,7 +173,7 @@ fn an_android_command_forwards_every_found_path_and_nothing_else() {
                 text(&crypt),
                 "-w".to_string(),
                 text(&wa),
-                "-m".to_string(),
+                "--media".to_string(),
                 text(&media),
                 "--business".to_string(),
             ],
@@ -283,7 +283,7 @@ fn a_decrypted_iphone_backup_is_read_from_its_files_with_no_backup_flag() {
 /// An iPhone backup is passed with `-b` alone. WhatsApp's own files at
 /// the backup directory's root are left over from an earlier extract there
 /// and are not passed: with the shared directory but no `ChatStorage.sqlite`
-/// at the root, `-m` and `-w` without `-d` make wtsexporter stop with
+/// at the root, `--media` and `-w` without `-d` make wtsexporter stop with
 /// "The message database does not exist".
 #[test]
 fn an_iphone_backup_is_passed_alone_without_the_files_at_its_root() {
