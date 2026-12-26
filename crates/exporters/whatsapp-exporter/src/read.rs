@@ -122,6 +122,12 @@ pub(crate) struct MessageJson {
     /// `true` when the message is a sticker.
     #[serde(default)]
     pub sticker: bool,
+    /// The size in bytes WhatsApp recorded for the media file, from the
+    /// fork's release `0.14.0-mc.2`. The backup holds it for a file it does
+    /// not hold, which has nothing on disk to measure. `null` on a message
+    /// with no media, and where the backup records no size.
+    #[serde(default)]
+    pub file_size: Option<u64>,
     /// The whole id the backup stores for the message, on an iPhone as on
     /// Android, from the fork's release `0.14.0-mc.1`. `null` for a message
     /// from WhatsApp's own text export.

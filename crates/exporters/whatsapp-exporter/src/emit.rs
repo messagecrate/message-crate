@@ -509,18 +509,10 @@ fn queue_media(
     let name = Path::new(src)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned());
-    let pending = PendingAttachment {
-        rel_path: String::new(),
-        content_type: message.mime.clone().unwrap_or_default(),
-        digest_sha256: None,
-        name_hint: name,
-        size_bytes: None,
-    };
-    if !copy_attachments {
-        return (vec![pending], None);
-    }
-    let src_path = resolve_media_file(src, media_base, media_search_roots);
-    if src_path.is_none() {
+    let src_path = copy_attachments
+        .then(|| resolve_media_file(src, media_base, media_search_roots))
+        .flatten();
+    if copy_attachments && src_path.is_none() {
         report.caveat(
             message_crate_core::ATTACHMENTS_MISSING,
             1,
@@ -528,6 +520,19 @@ fn queue_media(
             "This attachment's file is not in the backup, so its message is kept without it.",
         );
     }
+    let pending = PendingAttachment {
+        rel_path: String::new(),
+        content_type: message.mime.clone().unwrap_or_default(),
+        digest_sha256: None,
+        name_hint: name,
+        // A file to copy is measured on disk, because that file is what is
+        // copied (#3057). With no file to measure, the size is the one
+        // WhatsApp recorded.
+        size_bytes: match src_path {
+            Some(_) => None,
+            None => message.file_size,
+        },
+    };
     (vec![pending], src_path)
 }
 
@@ -771,7 +776,7 @@ impl ProjectionHooks for WhatsappProjection {
             is_sticker: message.extra_flag("is_sticker"),
             transcription: None,
             sticker_effect: None,
-            size_bytes: None,
+            size_bytes: attachment.size_bytes,
             missing_reason: None,
             bytes: None,
         }
