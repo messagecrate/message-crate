@@ -20,7 +20,7 @@ pub const WTSEXPORTER_REPO: &str = "messagecrate/WhatsApp-Chat-Exporter";
 /// The fork release pinned, on the original's 0.14.0: `key_id` and `reply`
 /// are whole ids on an iPhone, and a media message has `file_size`, the
 /// size WhatsApp recorded for its file.
-pub const WTSEXPORTER_RELEASE: &str = "0.14.0-mc.3";
+pub const WTSEXPORTER_RELEASE: &str = "0.14.0-mc.4";
 
 /// One platform's wtsexporter file in the pinned release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,22 +35,15 @@ pub struct WtsexporterFile {
 /// `(os, arch, file)`. The checksums are copied from the release's
 /// `SHA256SUMS` asset, read on 2026-12-26; the app never fetches that file.
 /// The release has a file for Linux on ARM, which the app does not download
-/// yet.
+/// yet, and none for a Mac with an Intel processor, which the desktop app is
+/// not built for.
 const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
     (
         "linux",
         "x86_64",
         WtsexporterFile {
             asset: "wtsexporter_linux_x64",
-            sha256: "4e5e2d100a2a1ebd375a0248796f40132a3442e8aa2632fb0b9ecfa532046250",
-        },
-    ),
-    (
-        "macos",
-        "x86_64",
-        WtsexporterFile {
-            asset: "wtsexporter_macos_x64",
-            sha256: "e2cfdd77f212d8915ea1a01287b0b7e27e4218eb550aef2882f53d50de28ced5",
+            sha256: "e0c8be8fc77d8c5bf811def7bf5fbac11900751a6c90182b7a2cf8e349012ba6",
         },
     ),
     (
@@ -58,7 +51,7 @@ const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
         "aarch64",
         WtsexporterFile {
             asset: "wtsexporter_macos_arm64",
-            sha256: "df665c12b41de2bf50d0fe7acc7c82e59204319c2e02b4d14a4f2cdea0910c13",
+            sha256: "3eb77f38da17fedf2e12119e2d2281819e483c06fea0654706f8ba760406681c",
         },
     ),
     (
@@ -66,7 +59,7 @@ const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
         "x86_64",
         WtsexporterFile {
             asset: "wtsexporter_win_x64.exe",
-            sha256: "0b0a5577b0eac0e958590477817de0f04aeb7535007440413faec599f6ae4df6",
+            sha256: "21fda65399daf4cde9b91bd40da04be8583fe91f37efd410f74a755befaaadf7",
         },
     ),
     (
@@ -74,14 +67,14 @@ const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
         "aarch64",
         WtsexporterFile {
             asset: "wtsexporter_win_arm64.exe",
-            sha256: "8d6231a5392ced14e1400543ebae560bffe74ed0c6ce26b20642d469298fb9ff",
+            sha256: "90f30d2d52626ce509cbe09e35195227d02623964f880fb2c4cd741db839031d",
         },
     ),
 ];
 
 /// The pinned wtsexporter file for a computer whose `std::env::consts` are
 /// `os` and `arch`. `None` where the app has no download, as on Linux on
-/// ARM.
+/// ARM and on a Mac with an Intel processor.
 pub fn pinned_wtsexporter(os: &str, arch: &str) -> Option<WtsexporterFile> {
     WTSEXPORTER_FILES
         .iter()

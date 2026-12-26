@@ -721,13 +721,12 @@ fn with_no_pin_any_runnable_wtsexporter_is_found() {
 }
 
 /// Every platform the app downloads wtsexporter for has a pinned file with
-/// a whole SHA-256, Linux on ARM has none, and the hint for a copy put
-/// there by hand names the pinned release.
+/// a whole SHA-256, Linux on ARM and a Mac with an Intel processor have
+/// none, and the hint for a copy put there by hand names the pinned release.
 #[test]
-fn every_platform_but_linux_on_arm_has_a_pinned_wtsexporter() {
+fn every_platform_the_app_downloads_for_has_a_pinned_wtsexporter() {
     for (os, arch) in [
         ("linux", "x86_64"),
-        ("macos", "x86_64"),
         ("macos", "aarch64"),
         ("windows", "x86_64"),
         ("windows", "aarch64"),
@@ -740,6 +739,7 @@ fn every_platform_but_linux_on_arm_has_a_pinned_wtsexporter() {
         );
     }
     assert_eq!(pinned_wtsexporter("linux", "aarch64"), None);
+    assert_eq!(pinned_wtsexporter("macos", "x86_64"), None);
 }
 
 /// wtsexporter is always the app's own copy in the Tools Directory.
