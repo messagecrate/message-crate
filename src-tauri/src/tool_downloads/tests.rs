@@ -1301,8 +1301,8 @@ fn a_failure_other_than_no_network_is_not_tried_again() {
     ));
 }
 
-/// Each supported platform pins ffmpeg, ffprobe and, except Linux on ARM,
-/// wtsexporter, each with a whole SHA-256 and a GitHub release address.
+/// Each supported platform pins ffmpeg, ffprobe and, except Linux on ARM
+/// and a Mac with an Intel processor, wtsexporter, each with a whole SHA-256 and a GitHub release address.
 #[test]
 fn every_platform_is_pinned() {
     for (os, arch) in [
@@ -1315,7 +1315,7 @@ fn every_platform_is_pinned() {
     ] {
         let pinned = pinned_for(os, arch);
         let programs: Vec<Program> = pinned.iter().map(|pin| pin.program).collect();
-        let expected = if (os, arch) == ("linux", "aarch64") {
+        let expected = if matches!((os, arch), ("linux", "aarch64") | ("macos", "x86_64")) {
             vec![Program::Ffmpeg, Program::Ffprobe]
         } else {
             vec![Program::Ffmpeg, Program::Ffprobe, Program::Wtsexporter]

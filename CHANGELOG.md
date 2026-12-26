@@ -1048,6 +1048,18 @@ carry their date on the heading.
 
 #### Importing
 
+- 2026-12-26: **A group added to a WhatsApp community reads as that, and a
+  reply to several photos sent together links to the first one, on an
+  iPhone backup.** WhatsApp records each group added to a community as a
+  row in the community's chat. Those rows came in as ordinary messages
+  saying someone changed the group name to None. They are now
+  announcements, like 'Ada added the group "Book club" to the community.'
+  A reply that quoted an album pointed at no message, and now points at the
+  album's first photo or video. In one backup of about 128,000 messages
+  that was 330 rows and 6 replies. The app now downloads release
+  `0.14.0-mc.4` of Message Crate's fork of WhatsApp Chat Exporter, which
+  has no file for a Mac with an Intel processor; the desktop app was never
+  built for one.
 - 2026-12-26: **A reaction to several WhatsApp photos sent together is no
   longer lost on an iPhone backup.** Photos and videos sent together are
   one album, and WhatsApp stores a reaction to the album apart from any one
