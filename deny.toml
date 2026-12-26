@@ -28,6 +28,13 @@ ignore = [
     # the desktop app's run warns `advisory-not-detected` too, which happens
     # once Tauri leaves GTK 3.
     { id = "RUSTSEC-2024-0370", reason = "unmaintained, reached only through Tauri's GTK 3 bindings on Linux" },
+    # chrono and chrono-tz are reported unmaintained, with every version
+    # affected and no upgrade. Neither advisory reports a vulnerability.
+    # About 15 workspace crates use chrono, and imessage-database and sqlx
+    # bring it in too, so replacing it is its own piece of work: #3345 holds
+    # that decision. Remove both entries when it is settled.
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no upgrade; replacing it is #3345" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained with no upgrade; replacing it is #3345" },
 ]
 
 [licenses]
