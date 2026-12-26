@@ -1051,6 +1051,12 @@ carry their date on the heading.
 
 #### Importing
 
+- 2026-12-25: **A WhatsApp import with a media folder no longer fails with
+  the downloaded wtsexporter.** The app passed the folder to wtsexporter
+  with the short option `-m`, and the wtsexporter it downloads stopped at
+  once with "the program tried to call itself with '-m' argument", so the
+  import failed before it read a message. A wtsexporter installed with
+  `pipx` was not affected. The app now passes the folder as `--media`.
 - 2026-10-25: **Finishing an import no longer holds up the rest of the
   server.** The duplicate check that runs when an import finishes now works
   out which messages to hide first, and only then makes other changes wait
