@@ -36,10 +36,14 @@ ignore = [
     { id = "RUSTSEC-2024-0370", reason = "unmaintained, reached only through Tauri's GTK 3 bindings on Linux" },
     # chrono and chrono-tz are reported unmaintained, with every version
     # affected and no upgrade. Neither advisory reports a vulnerability.
-    # Most of the workspace's crates use chrono, and imessage-database and
-    # sqlx bring it in too, so replacing it is its own piece of work: #3345
-    # holds that decision. Remove each entry when its crate is in neither
-    # graph, which both runs then report as `advisory-not-detected`.
+    # Most of the workspace's crates use chrono, and so does the desktop
+    # app. Two outside crates bring it in too: chrono-tz, in both graphs,
+    # and imessage-database, in the workspace's graph only. So chrono leaves
+    # a graph only when all of those stop using it. Only the server and the
+    # iMazing exporter use chrono-tz. Replacing chrono and chrono-tz is its
+    # own piece of work: #3345 holds that decision. Remove each entry when
+    # its crate is in neither graph, which both runs then report as
+    # `advisory-not-detected`.
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no upgrade; replacing it is #3345" },
     { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained with no upgrade; replacing it is #3345" },
 ]
