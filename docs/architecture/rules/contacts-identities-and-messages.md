@@ -322,7 +322,7 @@ country: the same digits are another number there. The bare identity shows
 
 The archive, when the source names the phone's country. SMS Backup+ does not.
 Apple's `chat.db` does, in the `country` column of its `handle` table (`us`,
-`gb`), and Message Crate reads it: `imessage-database` 4.3.0's `Handle` does
+`gb`), and Message Crate reads it: `imessage-database` 5.0.1's `Handle` does
 not load the column, so the Apple Messages Reader reads it with its own
 query, and the conversation file carries it per identity, as a participant's
 `country` and a message's `sender.country`. Staging keys a number written

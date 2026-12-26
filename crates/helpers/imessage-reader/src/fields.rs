@@ -19,7 +19,7 @@ use imessage_database::{
         },
     },
     util::{
-        bundle_id::parse_balloon_bundle_id, dates::get_local_time, platform::Platform,
+        bundle_id::parse_balloon_bundle_id, dates::to_utc, platform::Platform,
         plist::parse_ns_keyed_archiver,
     },
 };
@@ -83,7 +83,7 @@ fn effect_label(effect: &TextEffect) -> String {
 /// the date its history entry carries, the send time for the first.
 /// An unsent part has no history and so no earlier version; the message's
 /// `deletion` says what was unsent.
-pub(crate) fn build_earlier_versions(edited: &EditedMessage, offset: i64) -> Vec<EarlierVersion> {
+pub(crate) fn build_earlier_versions(edited: &EditedMessage) -> Vec<EarlierVersion> {
     let mut out = Vec::new();
     for (part_index, part) in edited.parts.iter().enumerate() {
         let Ok(part_index) = u32::try_from(part_index) else {
@@ -96,9 +96,7 @@ pub(crate) fn build_earlier_versions(edited: &EditedMessage, offset: i64) -> Vec
             out.push(EarlierVersion {
                 part_index,
                 text: Some(event.text.clone()),
-                edited_at_unix_ms: get_local_time(event.date, offset)
-                    .ok()
-                    .map(|date| date.timestamp_millis()),
+                edited_at_unix_ms: to_utc(event.date).ok().map(|date| date.timestamp_millis()),
             });
         }
     }
