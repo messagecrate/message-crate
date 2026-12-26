@@ -121,7 +121,7 @@ jobs:
               # changes, so its config and script trigger nothing else.
               .gitleaks.toml|scripts/check-secrets.sh) ;;
               *.md) ;;
-              *) rust=true ;;               # crates, src-tauri, vendor, schema,
+              *) rust=true ;;               # crates, src-tauri, schema,
             esac                            # scripts — Rust CI
           done < <(git diff --name-only "$range")
           printf 'rust=%s\nweb=%s\ndocs=%s\nserver_config=%s\nlocal_server=%s\n' \

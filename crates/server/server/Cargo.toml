@@ -31,8 +31,11 @@ hmac = "0.13.0"
 futures-util = { version = "0.3.31", default-features = false, features = ["std"] }
 hex = { workspace = true }
 libc = "0.2"
-# The bindings sqlx-sqlite already links (VENDORING.md pins the version), for
-# the Unicode lower() the server registers on every SQLite connection.
+# The bindings sqlx-sqlite and rusqlite already link, for the Unicode lower()
+# the server registers on every SQLite connection. Cargo allows one
+# libsqlite3-sys in a build, so this version moves with rusqlite's
+# (imessage-database pins rusqlite) and must stay inside the range sqlx-sqlite
+# accepts.
 libsqlite3-sys = { version = "0.38", default-features = false, features = ["bundled"] }
 media = { path = "../../libs/media" }
 message-crate-csv = { path = "../../libs/csv" }
@@ -46,7 +49,7 @@ rpassword = "7.5.4"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-sqlx = { version = "0.9.0", features = ["runtime-tokio", "sqlite"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite"] }
 tempfile = { workspace = true }
 tokio = { version = "1.53.0", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "io-util", "time", "sync"] }
 tokio-util = { version = "0.7", features = ["io"] }

@@ -15,8 +15,7 @@
 //! pool is an sqlx `SqlitePool`, whose `after_connect` hands out an
 //! `SqliteConnection` with no way to the SQLite handle behind it, and whose
 //! connect options, built from a filename, can add a collation but not a
-//! scalar function. The vendored sqlx-sqlite source stays unedited
-//! (VENDORING.md).
+//! scalar function.
 //!
 //! The same hook turns on SQLite's defensive mode
 //! (`SQLITE_DBCONFIG_DEFENSIVE`) for each connection, which only
