@@ -713,11 +713,11 @@ fn message_of<'a>(document: &'a ir::ConversationDocument, text: &str) -> &'a ir:
 }
 
 /// A quoted reply links to the message it quotes in the same chat, found by
-/// `reply_key_id` equal to that message's `full_key_id`. On an iPhone two
-/// messages can share the 17-character `key_id`, so the whole key decides
-/// which one is quoted. A reply whose quoted message is not in the chat, or
-/// one from a JSON with no `reply_key_id`, is still a reply, with no
-/// link, and a key that names a message in another chat links nothing.
+/// `reply` equal to that message's `key_id`. Two messages can share the
+/// first 17 characters of their ids, so the whole id decides which one is
+/// quoted. A reply whose quoted message is not in the chat, or whose `reply`
+/// is only the start of an id, is still a reply, with no link, and an id
+/// that names a message in another chat links nothing.
 #[test]
 fn a_reply_links_to_the_message_it_quotes_in_the_same_chat() {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/replies.json");
@@ -737,7 +737,7 @@ fn a_reply_links_to_the_message_it_quotes_in_the_same_chat() {
             guid: Some(saturday.to_string()),
             part_index: None,
         }),
-        "the whole key picks the second of two messages that share a key_id"
+        "the whole id picks the second of two messages whose ids start the same"
     );
     let fields: Vec<&str> = message_of(sam, "Saturday works")
         .source
@@ -764,7 +764,7 @@ fn a_reply_links_to_the_message_it_quotes_in_the_same_chat() {
     assert_eq!(
         message_of(sam, "From an older export").reply_to,
         no_link,
-        "a JSON with no reply_key_id"
+        "the start of an id is not the id"
     );
 
     let ada = &documents["+15555550133"];
@@ -773,6 +773,72 @@ fn a_reply_links_to_the_message_it_quotes_in_the_same_chat() {
         no_link,
         "a key from another chat links nothing"
     );
+}
+
+/// A file from a release of the fork older than the one pinned has
+/// `full_key_id`, and its `key_id` is the first 17 characters of the id on
+/// an iPhone, which two messages can share. It is refused, with a message
+/// that names the release to export with.
+#[test]
+fn a_json_from_an_older_release_of_the_fork_is_refused() {
+    let mut old_row = row("3EB0A1B2C3D4E5F6A", 1_609_459_200.into(), "Hello".into());
+    old_row.as_object_mut().unwrap().insert(
+        "full_key_id".into(),
+        "3EB0A1B2C3D4E5F6A7B8C9D0E1F2A3B4".into(),
+    );
+    let json = serde_json::json!({
+        "15555550122@s.whatsapp.net": {
+            "name": "Sam", "members": null, "messages": { "K1": old_row }
+        }
+    });
+    let dir = tempfile::tempdir().expect("tempdir");
+    let json_path = dir.path().join("result.json");
+    fs::write(&json_path, json.to_string()).expect("write json");
+    let err = convert_export(ConvertExportArgs {
+        json_path: &json_path,
+        output: &dir.path().join("out"),
+        media_search_roots: &[],
+        owner_identity: None,
+        backup_taken_at_unix_ms: None,
+        convert_run: ConvertRun::default(),
+    })
+    .expect_err("refused");
+    let text = format!("{err:#}");
+    assert!(text.contains("full_key_id"), "{text}");
+    assert!(text.contains(crate::WTSEXPORTER_RELEASE), "{text}");
+}
+
+/// wtsexporter writes "Unsupported WhatsApp internal message." for a row it
+/// has no text for, such as an iPhone group event stored as a bare number.
+/// Nobody sent it, so it is not written, and it is counted in the run
+/// summary. The same words typed by a person are a message.
+#[test]
+fn a_row_wtsexporter_has_no_text_for_is_skipped_and_counted() {
+    let text = "Unsupported WhatsApp internal message.";
+    let mut internal = row("K2", 1_609_459_201.into(), text.into());
+    internal
+        .as_object_mut()
+        .unwrap()
+        .insert("meta".into(), true.into());
+    let json = serde_json::json!({
+        "15555550122@s.whatsapp.net": {
+            "name": "Sam Example",
+            "members": null, "messages": {
+                "K1": row("K1", 1_609_459_200.into(), "Hello".into()),
+                "K2": internal,
+                "K3": row("K3", 1_609_459_202.into(), text.into()),
+            }
+        }
+    });
+
+    let (report, documents) = convert_to_documents(&json);
+    let texts: Vec<&str> = documents["+15555550122"]
+        .messages
+        .iter()
+        .map(|m| m.text.as_str())
+        .collect();
+    assert_eq!(texts, vec!["Hello", text]);
+    assert_eq!(report.extra(crate::emit::SKIPPED_INTERNAL_MESSAGES), 1);
 }
 
 /// Each reaction the fork writes in `reaction_details` is on the message

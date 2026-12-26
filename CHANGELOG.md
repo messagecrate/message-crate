@@ -292,6 +292,20 @@ carry their date on the heading.
 
 ### Design
 
+- 2026-12-25: **A WhatsApp import reads a newer wtsexporter, and an iPhone
+  backup imported before comes in a second time.** The app now downloads
+  release `0.14.0-mc.1` of Message Crate's fork of WhatsApp Chat Exporter,
+  which is the original's 0.14.0 with the fork's sender, member, reaction
+  and group event fields. It brings the original's fixes: captions on
+  Android videos and documents are kept, the first media message of an
+  Android backup has its file, and two security fixes. On an iPhone the id
+  of each WhatsApp message is now the whole id, where it was the first 17
+  characters, so an iPhone backup imported with the older release is not
+  matched to its earlier import: delete that import before importing the
+  backup again. Android backups are matched as before. A file written by
+  the older release is refused, with a message that names the release to
+  use. A row wtsexporter has no text for is skipped and counted in the run
+  summary.
 - 2026-10-24: **The owner is now the administrator, `admin`.** Every Message
   Crate has it from the start; the first visit sets its password instead of
   creating an owner, and `set-admin-password` sets or resets it from the

@@ -6,8 +6,8 @@ use crate::jid::{
     phone_id_to_e164,
 };
 use crate::read::{
-    ChatJson, MemberJson, MessageJson, ReactionJson, group_action, is_reply, key_string,
-    load_chat_store, media_path, message_text, timestamp_ms, timestamp_secs,
+    ChatJson, MemberJson, MessageJson, ReactionJson, group_action, is_unsupported_internal_message,
+    key_string, load_chat_store, media_path, message_text, timestamp_ms, timestamp_secs,
 };
 use anyhow::{Context, Result};
 use ir::{
@@ -198,6 +198,14 @@ pub(crate) const SKIPPED_CHANNEL_POSTS: Counter = Counter::new(
     "Skipped {n} channel posts",
 );
 
+/// Rows wtsexporter had no text for, skipped
+/// ([`is_unsupported_internal_message`]).
+pub(crate) const SKIPPED_INTERNAL_MESSAGES: Counter = Counter::new(
+    "skipped_internal_messages",
+    "Skipped 1 internal WhatsApp message",
+    "Skipped {n} internal WhatsApp messages",
+);
+
 /// Ingest one WhatsApp chat JSON into a pending conversation (messages +
 /// media), with the conversation's participants.
 fn ingest_chat(
@@ -228,6 +236,10 @@ fn ingest_chat(
     pending.extra.insert("whatsapp_jid".into(), jid.to_string());
 
     for message in chat.messages.values() {
+        if is_unsupported_internal_message(message) {
+            report.bump(SKIPPED_INTERNAL_MESSAGES, 1);
+            continue;
+        }
         let Some(ts_raw) = message.timestamp else {
             report.skipped_invalid_date += 1;
             continue;
@@ -279,10 +291,6 @@ fn ingest_chat(
             extra: {
                 let mut e = BTreeMap::new();
                 e.insert("key_id".into(), key_id_string(message));
-                e.insert(
-                    "full_key_id".into(),
-                    key_string(message.full_key_id.as_ref()).unwrap_or_default(),
-                );
                 if announcement.is_some() {
                     e.insert(IS_ANNOUNCEMENT.into(), "true".into());
                 }
@@ -291,11 +299,8 @@ fn ingest_chat(
                 {
                     e.insert(GROUP_ACTION_JID.into(), named_member_jid.to_string());
                 }
-                if is_reply(message) {
-                    e.insert("is_reply".into(), "true".into());
-                }
-                if let Some(quoted) = key_string(message.reply_key_id.as_ref()) {
-                    e.insert("reply_key_id".into(), quoted);
+                if let Some(quoted) = key_string(message.reply.as_ref()) {
+                    e.insert("reply".into(), quoted);
                 }
                 if let Some(reactions) = reactions_json(message) {
                     e.insert("reactions".into(), reactions);
@@ -707,19 +712,16 @@ impl ProjectionHooks for WhatsappProjection {
         ir::trimmed(message.extra_str("key_id")).map(str::to_string)
     }
 
-    /// `full_key_id`, the whole id a reply names in its `reply_key_id`.
-    /// `key_id` is not used: on an iPhone it is a 17-character prefix that
-    /// two messages can share.
+    /// `key_id`, the whole id a reply names in its `reply`.
     fn reply_key(&self, message: &PendingMessage) -> Option<String> {
-        ir::trimmed(message.extra_str("full_key_id")).map(str::to_string)
+        self.vendor_key(message)
     }
 
-    /// A message that quotes another, linked by `reply_key_id` to the message
-    /// of the same chat whose `full_key_id` it equals. A reply from a JSON
-    /// with no `reply_key_id` is still a reply, with no link.
+    /// A message that quotes another, linked by `reply` to the message of
+    /// the same chat whose `key_id` it equals.
     fn reply(&self, message: &PendingMessage) -> Option<PendingReply> {
-        (message.extra_str("is_reply") == "true").then(|| PendingReply {
-            quoted_key: ir::trimmed(message.extra_str("reply_key_id")).map(str::to_string),
+        ir::trimmed(message.extra_str("reply")).map(|quoted| PendingReply {
+            quoted_key: Some(quoted.to_string()),
         })
     }
 
@@ -770,8 +772,8 @@ impl ProjectionHooks for WhatsappProjection {
     /// conversation model has no place for. A reply is not copied here,
     /// because `reply_to` records it on the message. A reply whose quoted
     /// message is not in the export keeps no quoted id: `reply_to` names
-    /// only a message of the same export, and neither the raw `reply` value
-    /// nor `reply_key_id` is stored beside it. Nor is a reaction copied
+    /// only a message of the same export, and the raw `reply` value is not
+    /// stored beside it. Nor is a reaction copied
     /// here: `reactions` records each on the message, and the fork's
     /// name-to-emoji `reactions` map is not read at all.
     fn vendor_fields(
