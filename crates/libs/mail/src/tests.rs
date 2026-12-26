@@ -563,6 +563,19 @@ fn an_mbox_keeps_the_bytes_of_a_text_attachment() {
     assert_eq!(parsed[0].attachments[0].bytes, card);
 }
 
+/// Control characters in a message's text are written as `=XX` escapes. A
+/// mail reader drops a raw NUL or 0x01 from a body, so text written with
+/// them as they are came back shorter than it went in.
+#[test]
+fn text_with_control_characters_reads_back_as_written() {
+    let text = "a\u{0}b\u{1}c\u{b}d\u{1f}e";
+    let mut message = base_sms();
+    message.message.text = text.into();
+    let eml = build_eml(&message).unwrap();
+    let back = crate::mail_message_from_eml_bytes(&eml).unwrap();
+    assert_eq!(back.message.text, text);
+}
+
 /// A mail an earlier Message Crate wrote names each address a handle
 /// (`X-ME-Sender-Handle`, `[{"handle": …}]`). Read as it is, it would come back
 /// with no sender and no one in the conversation, so it is refused instead.

@@ -12,9 +12,9 @@ mod parse;
 
 use anyhow::{Context, Result, bail};
 use chrono::{Local, TimeZone, Utc};
+use encodify::{base64, qp};
 use ir::{Direction, Message};
 use mail_builder::MessageBuilder;
-use mail_builder::encoders::{Base64Encoder, QuotedPrintableEncoder};
 use mail_builder::headers::address::Address;
 use mail_builder::headers::content_type::ContentType;
 use mail_builder::headers::date::Date;
@@ -770,9 +770,7 @@ fn build_eml(message: &MailMessage) -> Result<Vec<u8>> {
 /// `.eml` file or an mbox record adds after it belongs to that soft break
 /// and is never decoded as text.
 pub fn text_body_part(text: &str) -> MimePart<'static> {
-    let mut encoded = QuotedPrintableEncoder::new()
-        .encode(text.as_bytes())
-        .unwrap_or_default();
+    let mut encoded = qp::BINARY.encode(text).into_bytes();
     encoded.extend_from_slice(b"=\r\n");
     MimePart::new(
         ContentType::new("text/plain").attribute("charset", "utf-8"),
@@ -783,7 +781,7 @@ pub fn text_body_part(text: &str) -> MimePart<'static> {
 
 /// One attachment as a base64 MIME part, so its bytes come back unchanged.
 ///
-/// mail-builder 1.0 writes a text attachment that is plain ASCII as raw
+/// mail-builder writes a text attachment that is plain ASCII as raw
 /// `7bit` lines, and the line ends of those lines are the file's own. The
 /// mbox writer turns every CRLF of a record into LF, so a `text/vcard` file
 /// (whose lines must end in CRLF, RFC 6350 section 3.2) or a Windows `.txt`
@@ -791,10 +789,7 @@ pub fn text_body_part(text: &str) -> MimePart<'static> {
 /// lines carry no bytes of the file in their line ends, so every attachment,
 /// text or not, is encoded here rather than by mail-builder.
 pub fn attachment_part(mime: &str, filename: String, bytes: &[u8]) -> MimePart<'static> {
-    let encoded = Base64Encoder::new()
-        .wrap_lines()
-        .encode(bytes)
-        .unwrap_or_default();
+    let encoded = base64::MIME.encode(bytes).into_bytes();
     MimePart::new(mime.to_string(), encoded)
         .attachment(filename)
         .transfer_encoding("base64")
