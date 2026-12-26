@@ -33,11 +33,13 @@ heavy jobs read them:
 
 The ruleset requires eleven of them: every job but `docker-context` and
 `windows-local-server`. Both run green on `main`, and each waits only for
-the maintainer to add it to the ruleset by hand. `docker-context` was
-required as "Docker rust-builder context" until its check was renamed to
-"Docker build context" (#2999): the old name left the ruleset and the new
-one is not in it yet (#2838). `windows-local-server` is to be required for
-the reason the ruleset requires `windows-config` (#2788).
+the maintainer to add it to the ruleset by hand.
+
+`docker-context` was required until its check was renamed, which the
+amendment of 2026-10-14 below records. The ruleset no longer lists the old
+name and does not list the new one yet (#2838). `windows-local-server` is to
+be required for the reason the ruleset requires `windows-config` (#2788).
+
 `secrets` has been required since 2026-10-24 (#3093).
 GitHub's own secret scanning and push protection are on for the repository
 as well. They block a provider token at `git push`, and the gitleaks job finds what
