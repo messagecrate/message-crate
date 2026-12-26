@@ -1064,10 +1064,10 @@ carry their date on the heading.
   Crate's fork of WhatsApp Chat Exporter, which writes the size WhatsApp
   recorded, and the import uses it where there is no file to measure. A
   file that is copied still has the size of the file copied. A backup
-  imported before gains the sizes when it is imported again. Two limits:
-  media that wtsexporter itself reports as missing from the backup still
-  gets no attachment, so it has no size either; and **Settings → Storage**
-  adds a recorded size to its totals, though no file is stored.
+  imported before gains the sizes when it is imported again. There are two
+  limits. Media that wtsexporter itself reports as missing from the backup
+  still gets no attachment, so it has no size either. **Settings →
+  Storage** adds a recorded size to its totals, though no file is stored.
 - 2026-12-25: **A WhatsApp import with a media folder no longer fails with
   the downloaded wtsexporter.** The app passed the folder to wtsexporter
   with the short option `-m`, and the wtsexporter it downloads stopped at

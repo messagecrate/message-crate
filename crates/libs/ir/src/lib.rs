@@ -712,8 +712,9 @@ pub struct Attachment {
     /// iMessage sticker effect name.
     pub sticker_effect: Option<String>,
     /// On-disk / stored asset length in bytes (not file contents). For an
-    /// attachment with a [`missing_reason`](Self::missing_reason), the size
-    /// the source recorded for the file, when it recorded one.
+    /// attachment with a [`missing_reason`](Self::missing_reason), the
+    /// payload's length, or the size the source recorded when there was no
+    /// payload to measure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size_bytes: Option<u64>,
     /// None when the attachment was imported; set only when bytes were

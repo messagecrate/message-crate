@@ -1953,10 +1953,12 @@ pub struct PromotedAttachments {
 /// The one rule for when another copy of an attachment fills one in, for
 /// a stored message ([`promote_attachments`]) and for two copies staged in
 /// one import ([`add_copy_attachments`]): the two are the same attachment
-/// when their message, path, original name and sticker flag match, the
-/// held row has no file and the copy has one. So importing again after
-/// the file turns up fills the row in instead of adding a second one.
+/// when their message, path, original name and sticker flag match
+/// ([`attachment_identity_sql`]), the held row has no file and the copy
+/// has one. So importing again after the file turns up fills the row in
+/// instead of adding a second one.
 fn fill_attachments_sql(held: &str, copies: &str) -> SqlStr {
+    let same = attachment_identity_sql("a", "f");
     AssertSqlSafe(format!(
         r"
         UPDATE {held} AS a
@@ -1966,12 +1968,9 @@ fn fill_attachments_sql(held: &str, copies: &str) -> SqlStr {
             mime_type = COALESCE(f.mime_type, a.mime_type),
             missing_reason = NULL
         FROM {copies} AS f
-        WHERE a.message_id = f.message_id
+        WHERE {same}
           AND f.path IS NOT NULL
           AND f.sha256 IS NOT NULL
-          AND a.path = f.path
-          AND a.original_name IS NOT DISTINCT FROM f.original_name
-          AND a.is_sticker = f.is_sticker
           AND a.sha256 IS NULL
         "
     ))
@@ -1987,62 +1986,107 @@ fn fill_attachments_sql(held: &str, copies: &str) -> SqlStr {
 /// one import ([`add_copy_attachments`]): [`same_attachment_sql`].
 fn insert_new_attachments_sql(held: &str, copies: &str) -> SqlStr {
     let columns = ATTACHMENT_COLUMNS.join(", ");
-    let same = same_attachment_sql("a", "sa");
+    let same = same_attachment_sql("a", "sa", held);
     AssertSqlSafe(format!(
         r"
+        WITH {COPIES} AS (SELECT {columns} FROM {copies})
         INSERT INTO {held} ({columns})
         SELECT {columns}
-        FROM {copies} AS sa
+        FROM {COPIES} AS sa
         WHERE NOT EXISTS (SELECT 1 FROM {held} a WHERE {same})
         "
     ))
     .into_sql_str()
 }
 
-/// True in SQL when the held attachment row `a` and the copy's row `sa`
-/// are the same attachment. One with a path is the same when its message,
-/// path, original name and sticker flag match. One without a path is the
-/// same only when every other field matches too, except that a size one
-/// of the two lacks does not tell them apart: a source that records no
-/// size does not say the attachment is another one. WhatsApp attachments
-/// with no file gained a size with wtsexporter `0.14.0-mc.2`, and without
-/// this a backup imported before and again after held each of them twice.
-fn same_attachment_sql(a: &str, sa: &str) -> String {
+/// The name [`insert_new_attachments_sql`] and
+/// [`fill_attachment_sizes_sql`] give the copy's rows, so
+/// [`same_attachment_sql`] can count them without binding them twice.
+const COPIES: &str = "_attachment_copies";
+
+/// True in SQL when the rows `a` and `sa` have the fields that say which
+/// attachment of a message a row is: the message, path, original name and
+/// sticker flag.
+fn attachment_identity_sql(a: &str, sa: &str) -> String {
     format!(
         r"{a}.message_id = {sa}.message_id
-              AND {a}.path IS NOT DISTINCT FROM {sa}.path
-              AND {a}.original_name IS NOT DISTINCT FROM {sa}.original_name
-              AND {a}.is_sticker = {sa}.is_sticker
-              AND (
-                  {sa}.path IS NOT NULL
-                  OR (
-                      {a}.mime_type IS NOT DISTINCT FROM {sa}.mime_type
-                      AND {a}.transcription IS NOT DISTINCT FROM {sa}.transcription
-                      AND {a}.sha256 IS NOT DISTINCT FROM {sa}.sha256
-                      AND {a}.assets_path IS NOT DISTINCT FROM {sa}.assets_path
-                      AND ({a}.size_bytes IS NULL
-                           OR {sa}.size_bytes IS NULL
-                           OR {a}.size_bytes = {sa}.size_bytes)
-                      AND {a}.missing_reason IS NOT DISTINCT FROM {sa}.missing_reason
-                  )
-              )"
+          AND {a}.path IS NOT DISTINCT FROM {sa}.path
+          AND {a}.original_name IS NOT DISTINCT FROM {sa}.original_name
+          AND {a}.is_sticker = {sa}.is_sticker"
     )
 }
 
-/// The statement that gives each attachment row of `held` that has no file
-/// and no size the size of the same attachment in `copies`
+/// True in SQL when the rows `a` and `sa`, which [`attachment_identity_sql`]
+/// already matched, also match in every field but the size.
+fn attachment_alike_sql(a: &str, sa: &str) -> String {
+    format!(
+        r"{a}.mime_type IS NOT DISTINCT FROM {sa}.mime_type
+          AND {a}.transcription IS NOT DISTINCT FROM {sa}.transcription
+          AND {a}.sha256 IS NOT DISTINCT FROM {sa}.sha256
+          AND {a}.assets_path IS NOT DISTINCT FROM {sa}.assets_path
+          AND {a}.missing_reason IS NOT DISTINCT FROM {sa}.missing_reason"
+    )
+}
+
+/// True in SQL when the row `a` of `held` and the row `sa` of [`COPIES`]
+/// are the same attachment.
+///
+/// One with a path is the same when [`attachment_identity_sql`] holds. One
+/// without a path is the same only when every other field matches too.
+/// The size is the one exception: where the message has one such
+/// attachment in `held` and one in the copy, a size one of the two lacks
+/// does not tell them apart, because a source that records no size does
+/// not say the attachment is another one. WhatsApp attachments with no
+/// file gained a size with wtsexporter `0.14.0-mc.2`, and without this a
+/// backup imported before and again after held each of them twice. Where
+/// the message has several such attachments alike, nothing says which
+/// size belongs to which, so they are compared size and all.
+fn same_attachment_sql(a: &str, sa: &str, held: &str) -> String {
+    let identity = attachment_identity_sql(a, sa);
+    let alike = attachment_alike_sql(a, sa);
+    let only_one = |rows: &str| {
+        format!(
+            "(SELECT COUNT(*) FROM {rows} n WHERE {} AND {}) = 1",
+            attachment_identity_sql("n", sa),
+            attachment_alike_sql("n", sa)
+        )
+    };
+    let (one_held, one_copy) = (only_one(held), only_one(COPIES));
+    format!(
+        r"{identity}
+          AND (
+              {sa}.path IS NOT NULL
+              OR (
+                  {alike}
+                  AND (
+                      {a}.size_bytes IS NOT DISTINCT FROM {sa}.size_bytes
+                      OR (
+                          ({a}.size_bytes IS NULL OR {sa}.size_bytes IS NULL)
+                          AND {one_held}
+                          AND {one_copy}
+                      )
+                  )
+              )
+          )"
+    )
+}
+
+/// The statement that gives each attachment row of `held` that has no
+/// path, no file and no size the size of the same attachment in `copies`
 /// ([`same_attachment_sql`]), where `copies` is as [`fill_attachments_sql`]
-/// takes it. It runs after that statement, so a row that took a copy's
-/// file already has the file's size, and before
-/// [`insert_new_attachments_sql`], which then finds the row held.
+/// takes it. It runs before [`insert_new_attachments_sql`], which then
+/// finds the row held.
 fn fill_attachment_sizes_sql(held: &str, copies: &str) -> SqlStr {
-    let same = same_attachment_sql("a", "f");
+    let columns = ATTACHMENT_COLUMNS.join(", ");
+    let same = same_attachment_sql("a", "f", held);
     AssertSqlSafe(format!(
         r"
+        WITH {COPIES} AS (SELECT {columns} FROM {copies})
         UPDATE {held} AS a
         SET size_bytes = f.size_bytes
-        FROM {copies} AS f
+        FROM {COPIES} AS f
         WHERE {same}
+          AND a.path IS NULL
           AND a.sha256 IS NULL
           AND a.size_bytes IS NULL
           AND f.size_bytes IS NOT NULL
