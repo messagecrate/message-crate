@@ -1,10 +1,9 @@
 # Always skip: generated output, dependencies, local data, and tool caches.
 # These are not product source. Cursor should not index or read them.
 #
-# Skip-unless trees (web-next/ and the vendored SQLite driver) live in
-# .cursorindexingignore. That file only drops them from the codebase index.
-# Agent Grep and Glob still walk those trees so a task about them can open
-# a file without editing this list.
+# The skip-unless tree (web-next/) lives in .cursorindexingignore. That file
+# only drops it from the codebase index. Agent Grep and Glob still walk that
+# tree so a task about it can open a file without editing this list.
 
 # Cargo / Tauri build output
 target/

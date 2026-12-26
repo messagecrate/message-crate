@@ -98,6 +98,3 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
-
-[patch.crates-io]
-sqlx-sqlite = { path = "vendor/sqlx-sqlite" }

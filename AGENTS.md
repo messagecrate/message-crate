@@ -362,7 +362,6 @@ message-crate
 ├── staging/                # empty; the release Compose file mounts it for JSONL imports
 ├── tests/
 │   └── fixtures/           # committed schema and search fixtures (no personal backups)
-├── vendor/                 # sqlx-sqlite with libsqlite3-sys bumped (why: VENDORING.md)
 ├── web/                    # Vite + React SPA: website and desktop UI
 │   └── src/                # screens, components, API client, Tauri wrappers
 └── web-next/               # restored historical Next.js browse UI (not the product GUI)

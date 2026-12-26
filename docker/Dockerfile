@@ -59,9 +59,6 @@ RUN rustup toolchain install
 COPY crates ./crates
 # Required at compile time by crates/server/server/src/db/schema.rs include_str!(…).
 COPY schema ./schema
-# [patch.crates-io] sqlx-sqlite lives here (see Cargo.toml). Without this
-# copy, cargo build fails: failed to read /src/vendor/sqlx-sqlite/Cargo.toml.
-COPY vendor ./vendor
 
 ARG BUILD_METADATA=unknown
 ENV MESSAGE_CRATE_BUILD_METADATA=$BUILD_METADATA

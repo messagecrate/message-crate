@@ -7,6 +7,3 @@
 
 # Restored Next.js browse UI. Product UI is web/.
 web-next/
-
-# Vendored sqlx-sqlite fork. Open only when changing that driver.
-vendor/
