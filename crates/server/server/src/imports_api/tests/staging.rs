@@ -657,3 +657,88 @@ async fn append_with_a_found_file_fills_in_the_missing_attachment() {
     assert!(assets_path.is_some());
     assert_eq!(missing_reason, &None);
 }
+
+/// A photo whose file is not in the backup, as a WhatsApp import writes
+/// it: no path, a name, and the size WhatsApp recorded when the exporter
+/// gives one.
+fn pathless_attachment(size_bytes: Option<u64>) -> Attachment {
+    Attachment {
+        path: None,
+        size_bytes,
+        missing_reason: Some("file_missing".into()),
+        ..attachment("unused", "photo.jpg", "image/jpeg")
+    }
+}
+
+/// Import one message with [`pathless_attachment`] once for each size in
+/// `sizes`, in order, and return the size of each attachment row the
+/// message then holds.
+async fn sizes_after_imports(sizes: &[Option<u64>]) -> Vec<Option<i64>> {
+    let tmp = TempDir::new().unwrap();
+    let db = tmp.path().join("messagecrate.db");
+    let assets = tmp.path().join("assets");
+    let options = ImportOptions::fixed(FixedImportArgs {
+        assets_dir: &assets,
+        asset_root: Some(tmp.path()),
+        mode: ImportMode::Append,
+        source: "whatsapp",
+        account_id: TEST_ACCOUNT,
+        import_id: None,
+        phone_country: None,
+        now: crate::test_support::fixed_instant(),
+    });
+    for (run, size) in sizes.iter().enumerate() {
+        let path = write_jsonl(
+            tmp.path(),
+            &format!("run-{run}.jsonl"),
+            &format!(
+                "{}\n{}\n",
+                conversation_header("whatsapp", "+15555550123").participant("+15555550123", None),
+                message_line("g-photo", "")
+                    .sender("+15555550123")
+                    .attachment(pathless_attachment(*size))
+            ),
+        );
+        import_jsonl_files(&db, std::slice::from_ref(&path), &options)
+            .await
+            .unwrap();
+    }
+    let (_pool, mut conn) = open_verify(&db).await;
+    sqlx::query_scalar(
+        r"
+        SELECT a.size_bytes
+        FROM attachments a
+        JOIN messages m ON m.id = a.message_id
+        WHERE m.guid = 'g-photo'
+        ORDER BY a.id
+        ",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap()
+}
+
+/// A WhatsApp attachment with no file had no size until wtsexporter wrote
+/// the one WhatsApp recorded. Importing the backup again with the size is
+/// the same attachment given its size, not a second attachment.
+#[tokio::test]
+async fn append_with_a_size_gives_it_to_the_attachment_stored_without_one() {
+    assert_eq!(sizes_after_imports(&[None, Some(2048)]).await, [Some(2048)]);
+}
+
+/// A copy that records no size, such as one an older wtsexporter wrote,
+/// does not say the attachment is another one, and takes no size away.
+#[tokio::test]
+async fn append_without_a_size_keeps_the_attachment_and_its_size() {
+    assert_eq!(sizes_after_imports(&[Some(2048), None]).await, [Some(2048)]);
+}
+
+/// Two attachments with no path that record different sizes are two
+/// attachments, as every other field that differs makes them.
+#[tokio::test]
+async fn append_with_another_size_is_another_attachment() {
+    assert_eq!(
+        sizes_after_imports(&[Some(2048), Some(4096)]).await,
+        [Some(2048), Some(4096)]
+    );
+}

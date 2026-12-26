@@ -738,7 +738,13 @@ dated backup's date, and a later import, or a re-import of an export, would
 then judge it by that date, so the order the files were read in decided the
 result ([#1989](https://github.com/messagecrate/message-crate/issues/1989)).
 Attachments and reactions add from either copy, because a backup that lacks
-one does not say it is gone. A reaction that names its reactor is added when
+one does not say it is gone. An attachment with a path is the same attachment
+when its message, path, original name and sticker flag match. One without a
+path is the same only when every other field matches too, except that a size
+one copy lacks does not tell them apart, and the stored row takes the size
+(`same_attachment_sql`, `fill_attachment_sizes_sql`). Why: WhatsApp
+attachments with no file gained the size WhatsApp recorded, and a backup
+imported before and again after held each of them twice. A reaction that names its reactor is added when
 the message holds none that matches it in every field. A reaction that names
 no reactor (no identity, no display name, not the account holder's) is
 counted instead: per part, kind and emoji, a copy adds as many as it holds

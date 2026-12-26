@@ -821,8 +821,10 @@ fn bound_rows_sql(columns: &[&str], rows: usize) -> String {
 /// Add the attachments `rows` of another copy of a staged message from the
 /// same import to that message, by the rule promotion adds a copy's
 /// attachments to a stored message: a row stored without its file takes
-/// the copy's file ([`fill_attachments_sql`]), and a row the message does
-/// not hold yet is inserted ([`insert_new_attachments_sql`]). Every row's
+/// the copy's file ([`fill_attachments_sql`]), a row with no file and no
+/// size takes the copy's size ([`fill_attachment_sizes_sql`]), and a row
+/// the message does not hold yet is inserted
+/// ([`insert_new_attachments_sql`]). Every row's
 /// `message_id` is the staged message's. Returns how many were inserted.
 ///
 /// Staging keeps one row per guid and skips a second copy, so without this
@@ -847,6 +849,11 @@ pub async fn add_copy_attachments(
             .execute(&mut *conn)
             .await
             .context("fill staged attachments from a copy")?;
+        let sizes = fill_attachment_sizes_sql("staging_attachments", &copies);
+        bind_attachments(sqlx::query(sizes), chunk)
+            .execute(&mut *conn)
+            .await
+            .context("give staged attachments a copy's size")?;
         let insert = insert_new_attachments_sql("staging_attachments", &copies);
         inserted += bind_attachments(sqlx::query(insert), chunk)
             .execute(&mut *conn)
@@ -1977,35 +1984,68 @@ fn fill_attachments_sql(held: &str, copies: &str) -> SqlStr {
 ///
 /// The one rule for when another copy of an attachment is new, for a
 /// stored message ([`promote_attachments`]) and for two copies staged in
-/// one import ([`add_copy_attachments`]): an attachment with a path is the
-/// same attachment when its message, path, original name and sticker flag
-/// match; one without a path is the same only when every field matches.
+/// one import ([`add_copy_attachments`]): [`same_attachment_sql`].
 fn insert_new_attachments_sql(held: &str, copies: &str) -> SqlStr {
     let columns = ATTACHMENT_COLUMNS.join(", ");
+    let same = same_attachment_sql("a", "sa");
     AssertSqlSafe(format!(
         r"
         INSERT INTO {held} ({columns})
         SELECT {columns}
         FROM {copies} AS sa
-        WHERE NOT EXISTS (
-            SELECT 1
-            FROM {held} a
-            WHERE a.message_id = sa.message_id
-              AND a.path IS NOT DISTINCT FROM sa.path
-              AND a.original_name IS NOT DISTINCT FROM sa.original_name
-              AND a.is_sticker = sa.is_sticker
+        WHERE NOT EXISTS (SELECT 1 FROM {held} a WHERE {same})
+        "
+    ))
+    .into_sql_str()
+}
+
+/// True in SQL when the held attachment row `a` and the copy's row `sa`
+/// are the same attachment. One with a path is the same when its message,
+/// path, original name and sticker flag match. One without a path is the
+/// same only when every other field matches too, except that a size one
+/// of the two lacks does not tell them apart: a source that records no
+/// size does not say the attachment is another one. WhatsApp attachments
+/// with no file gained a size with wtsexporter `0.14.0-mc.2`, and without
+/// this a backup imported before and again after held each of them twice.
+fn same_attachment_sql(a: &str, sa: &str) -> String {
+    format!(
+        r"{a}.message_id = {sa}.message_id
+              AND {a}.path IS NOT DISTINCT FROM {sa}.path
+              AND {a}.original_name IS NOT DISTINCT FROM {sa}.original_name
+              AND {a}.is_sticker = {sa}.is_sticker
               AND (
-                  sa.path IS NOT NULL
+                  {sa}.path IS NOT NULL
                   OR (
-                      a.mime_type IS NOT DISTINCT FROM sa.mime_type
-                      AND a.transcription IS NOT DISTINCT FROM sa.transcription
-                      AND a.sha256 IS NOT DISTINCT FROM sa.sha256
-                      AND a.assets_path IS NOT DISTINCT FROM sa.assets_path
-                      AND a.size_bytes IS NOT DISTINCT FROM sa.size_bytes
-                      AND a.missing_reason IS NOT DISTINCT FROM sa.missing_reason
+                      {a}.mime_type IS NOT DISTINCT FROM {sa}.mime_type
+                      AND {a}.transcription IS NOT DISTINCT FROM {sa}.transcription
+                      AND {a}.sha256 IS NOT DISTINCT FROM {sa}.sha256
+                      AND {a}.assets_path IS NOT DISTINCT FROM {sa}.assets_path
+                      AND ({a}.size_bytes IS NULL
+                           OR {sa}.size_bytes IS NULL
+                           OR {a}.size_bytes = {sa}.size_bytes)
+                      AND {a}.missing_reason IS NOT DISTINCT FROM {sa}.missing_reason
                   )
-              )
-        )
+              )"
+    )
+}
+
+/// The statement that gives each attachment row of `held` that has no file
+/// and no size the size of the same attachment in `copies`
+/// ([`same_attachment_sql`]), where `copies` is as [`fill_attachments_sql`]
+/// takes it. It runs after that statement, so a row that took a copy's
+/// file already has the file's size, and before
+/// [`insert_new_attachments_sql`], which then finds the row held.
+fn fill_attachment_sizes_sql(held: &str, copies: &str) -> SqlStr {
+    let same = same_attachment_sql("a", "f");
+    AssertSqlSafe(format!(
+        r"
+        UPDATE {held} AS a
+        SET size_bytes = f.size_bytes
+        FROM {copies} AS f
+        WHERE {same}
+          AND a.sha256 IS NULL
+          AND a.size_bytes IS NULL
+          AND f.size_bytes IS NOT NULL
         "
     ))
     .into_sql_str()
@@ -2095,8 +2135,10 @@ fn staged_by_production_message(table: &str, columns: &[&str]) -> String {
 
 /// Insert the staged attachments under their production messages: fill in
 /// the stored rows another copy has the file for
-/// ([`fill_attachments_sql`]), then insert the rows the message does not
-/// hold yet ([`insert_new_attachments_sql`]). Every row it fills or inserts
+/// ([`fill_attachments_sql`]), give the rows with no file and no size the
+/// size a copy has ([`fill_attachment_sizes_sql`]), then insert the rows
+/// the message does not hold yet ([`insert_new_attachments_sql`]). Every
+/// row it fills with a file or inserts
 /// takes the Import Run of its staged message as its `import_id`, so the
 /// server queues its Asset when the run ends
 /// (`db::media_queue::queue_import_run`), even when an earlier run created
@@ -2116,6 +2158,10 @@ pub async fn promote_attachments(conn: &mut SqliteConnection) -> Result<Promoted
     .await
     .context("fill held attachments from staged copies")?;
     let filled = filled_ids.len() as u64;
+    sqlx::query(fill_attachment_sizes_sql("attachments", &staged))
+        .execute(&mut *conn)
+        .await
+        .context("give held attachments a staged copy's size")?;
     let inserted = sqlx::query(insert_new_attachments_sql("attachments", &staged))
         .execute(&mut *conn)
         .await
