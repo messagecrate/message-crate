@@ -225,17 +225,20 @@ pub(crate) fn load_chat_store(path: &Path) -> Result<ChatStoreFile> {
     let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let store: ChatStoreFile =
         serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
-    let lacks_fork_fields =
+    // Every chat of the file. A key that starts with `_` is not a chat.
+    let chats = || {
         store
             .iter()
             .filter(|(jid, _)| !jid.starts_with('_'))
-            .any(|(_, chat)| {
-                chat.members.is_absent()
-                    || chat
-                        .messages
-                        .values()
-                        .any(MessageJson::lacks_fork_sender_fields)
-            });
+            .map(|(_, chat)| chat)
+    };
+    let lacks_fork_fields = chats().any(|chat| {
+        chat.members.is_absent()
+            || chat
+                .messages
+                .values()
+                .any(MessageJson::lacks_fork_sender_fields)
+    });
     if lacks_fork_fields {
         bail!(
             "{} has no sender ids, names or group members, so Message Crate's fork of \
@@ -246,15 +249,11 @@ pub(crate) fn load_chat_store(path: &Path) -> Result<ChatStoreFile> {
             crate::wtsexporter::WTSEXPORTER_RELEASE
         );
     }
-    let has_shortened_keys =
-        store
-            .iter()
-            .filter(|(jid, _)| !jid.starts_with('_'))
-            .any(|(_, chat)| {
-                chat.messages
-                    .values()
-                    .any(|message| !message.shortened_key_marker.is_absent())
-            });
+    let has_shortened_keys = chats().any(|chat| {
+        chat.messages
+            .values()
+            .any(|message| !message.shortened_key_marker.is_absent())
+    });
     if has_shortened_keys {
         bail!(
             "{} has full_key_id, so a release of Message Crate's fork of WhatsApp Chat \

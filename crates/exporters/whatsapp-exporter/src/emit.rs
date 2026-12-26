@@ -27,8 +27,9 @@ use std::path::{Path, PathBuf};
 
 const EXPORT_SOURCE: &str = message_crate_core::Exporter::Whatsapp.source_id();
 const EXPORT_TOOL: &str = "WhatsApp Chat Exporter";
-/// Pinned documented upstream version (JSON convert path; shell-out may differ).
-pub(crate) const EXPORT_TOOL_VERSION: &str = "0.13.0";
+/// The release of the fork the reader is written for, which is the one the
+/// app downloads. A `wtsexporter` installed by hand may be a later one.
+pub(crate) const EXPORT_TOOL_VERSION: &str = crate::wtsexporter::WTSEXPORTER_RELEASE;
 
 /// The extra flag `ingest_chat` sets on a group event the fork gave a text,
 /// which [`WhatsappProjection`] writes as an announcement.
@@ -561,8 +562,8 @@ fn resolve_media_file(
     let mut candidates: Vec<PathBuf> = Vec::new();
     if hint.is_absolute() {
         candidates.push(hint.to_path_buf());
-    } else if let Some(base) = media_base.and_then(ir::trimmed) {
-        let base_path = Path::new(base);
+    } else if let Some(base_path) = media_base_path(media_base) {
+        let base_path = base_path.as_path();
         if base_path.is_absolute() {
             candidates.push(base_path.join(hint));
         }
@@ -586,13 +587,30 @@ fn resolve_media_file(
 /// Allowed roots for media path checks (search roots plus an absolute `media_base`).
 fn allowed_media_roots(media_base: Option<&str>, media_search_roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = media_search_roots.to_vec();
-    if let Some(base) = media_base.and_then(ir::trimmed) {
-        let base_path = Path::new(base);
-        if base_path.is_absolute() {
-            roots.push(base_path.to_path_buf());
-        }
+    if let Some(base_path) = media_base_path(media_base)
+        && base_path.is_absolute()
+    {
+        roots.push(base_path);
     }
     roots
+}
+
+/// A chat's `media_base` as a directory. wtsexporter writes a media
+/// directory it was given by an absolute path as a `file:///` address,
+/// `file:///home/ada/WhatsApp/` or `file:///C:/Users/ada/WhatsApp/`, with
+/// nothing percent-encoded, and each media path relative to it. Any other
+/// base is a path already.
+fn media_base_path(media_base: Option<&str>) -> Option<PathBuf> {
+    let base = media_base.and_then(ir::trimmed)?;
+    let Some(rest) = base.strip_prefix("file:///") else {
+        return Some(PathBuf::from(base));
+    };
+    // A drive letter starts a Windows path; anything else lost its leading `/`.
+    if rest.as_bytes().get(1) == Some(&b':') {
+        Some(PathBuf::from(rest))
+    } else {
+        Some(PathBuf::from(format!("/{rest}")))
+    }
 }
 
 /// True when `path` resolves to a location under any of `roots`.
@@ -866,5 +884,46 @@ mod tests {
         fs::write(&src, b"jpeg").unwrap();
         let found = resolve_media_file(rel, Some(media_base), &[root.path().to_path_buf()]);
         assert_eq!(found.as_deref(), Some(src.as_path()));
+    }
+
+    /// wtsexporter was given the media directory by an absolute path, as
+    /// the app always gives it: the base is a `file:///` address and the
+    /// media path is relative to it. Neither search root holds the file.
+    #[test]
+    fn resolve_media_follows_a_file_address_base() {
+        let media = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let rel = "Media/WhatsApp Images/IMG-1.jpg";
+        let src = media.path().join(rel);
+        fs::create_dir_all(src.parent().unwrap()).unwrap();
+        fs::write(&src, b"jpeg").unwrap();
+        let folder = media.path().to_str().unwrap().replace('\\', "/");
+        let base = format!("file:///{}/", folder.trim_start_matches('/'));
+
+        let found = resolve_media_file(rel, Some(&base), &[elsewhere.path().to_path_buf()]);
+
+        assert_eq!(
+            found.map(|p| fs::canonicalize(p).unwrap()),
+            Some(fs::canonicalize(&src).unwrap())
+        );
+    }
+
+    #[test]
+    fn a_file_address_base_is_read_as_a_path() {
+        assert_eq!(
+            media_base_path(Some("file:///home/ada/WhatsApp/")),
+            Some(PathBuf::from("/home/ada/WhatsApp/"))
+        );
+        assert_eq!(
+            media_base_path(Some("file:///C:/Users/ada/WhatsApp/")),
+            Some(PathBuf::from("C:/Users/ada/WhatsApp/"))
+        );
+        assert_eq!(
+            media_base_path(Some("AppDomainGroup-group.net.whatsapp.WhatsApp.shared/")),
+            Some(PathBuf::from(
+                "AppDomainGroup-group.net.whatsapp.WhatsApp.shared/"
+            ))
+        );
+        assert_eq!(media_base_path(Some("  ")), None);
     }
 }

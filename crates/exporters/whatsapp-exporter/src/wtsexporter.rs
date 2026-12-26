@@ -14,12 +14,18 @@ use pin::pinned_sha256_here;
 pub use pin::{WTSEXPORTER_RELEASE, WTSEXPORTER_REPO, WtsexporterFile, pinned_wtsexporter};
 
 /// Where a copy of `wtsexporter` put in the Tools Directory by hand comes
-/// from: a `wtsexporter_<platform>` file of Message Crate's fork at release
-/// `0.14.0-mc.1`, the first whose `key_id` and `reply` are whole ids on an
+/// from: a `wtsexporter_<platform>` file of Message Crate's fork at the
+/// pinned release, the first whose `key_id` and `reply` are whole ids on an
 /// iPhone, which a quoted reply is linked by, renamed to the name
 /// `resolve_wtsexporter` looks for. Upstream records no sender ids, group
 /// members or `reaction_details`, each reaction under the reactor's id.
-const RELEASE_FILE_HINT: &str = "a wtsexporter_<platform> file from the messagecrate/WhatsApp-Chat-Exporter 0.14.0-mc.1 release, renamed to wtsexporter (wtsexporter.exe on Windows) and made executable (chmod +x on Linux and macOS)";
+fn release_file_hint() -> String {
+    format!(
+        "a wtsexporter_<platform> file from the {WTSEXPORTER_REPO} {WTSEXPORTER_RELEASE} \
+         release, renamed to wtsexporter (wtsexporter.exe on Windows) and made executable \
+         (chmod +x on Linux and macOS)"
+    )
+}
 
 /// The sentence that sends a person to the user guide's section on a
 /// `wtsexporter` that is missing or doesn't run, which says how to get one
@@ -175,11 +181,12 @@ fn find_wtsexporter(tools_dir: Option<&Path>, pinned_sha256: Option<&str>) -> Re
     }
     if !media::is_executable(&candidate) {
         bail!(
-            "{} is not executable by this account. It must be {RELEASE_FILE_HINT}. \
+            "{} is not executable by this account. It must be {}. \
              A copy another account owns needs that account to run chmod +x on it, \
              or to give this account ownership of it. On a disk mounted noexec no \
              program runs, whoever owns it.",
-            candidate.display()
+            candidate.display(),
+            release_file_hint()
         );
     }
     Ok(Lookup::Found(candidate))
@@ -198,10 +205,11 @@ fn wtsexporter_in(tools_dir: Option<&Path>, pinned_sha256: Option<&str>) -> Resu
     match find_wtsexporter(tools_dir, pinned_sha256)? {
         Lookup::Found(found) => Ok(found),
         Lookup::NotPinned(path) => bail!(
-            "{} It is {}, and must be {RELEASE_FILE_HINT}. The Import form's Try again \
+            "{} It is {}, and must be {}. The Import form's Try again \
              downloads that file. {WTSEXPORTER_TROUBLESHOOTING}",
             not_pinned_reason(WTSEXPORTER_RELEASE),
-            path.display()
+            path.display(),
+            release_file_hint()
         ),
         Lookup::Missing => match tools_dir {
             None => bail!(
@@ -209,9 +217,10 @@ fn wtsexporter_in(tools_dir: Option<&Path>, pinned_sha256: Option<&str>) -> Resu
                  {executable} in its Tools Directory."
             ),
             Some(tools_dir) => bail!(
-                "Could not find {executable} in the Tools Directory, {}. Put {RELEASE_FILE_HINT} \
+                "Could not find {executable} in the Tools Directory, {}. Put {} \
                  there. {WTSEXPORTER_TROUBLESHOOTING}",
-                tools_dir.display()
+                tools_dir.display(),
+                release_file_hint()
             ),
         },
     }
@@ -246,6 +255,7 @@ pub(crate) fn run_wtsexporter(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(out_dir).with_context(|| format!("create {}", out_dir.display()))?;
+    keep_media_out_of(out_dir, args)?;
 
     let output = wtsexporter_command(bin, args, out_dir, json_out)?
         .output()
@@ -393,6 +403,30 @@ struct ForwardedPaths {
     wa: Option<PathBuf>,
     media: Option<PathBuf>,
     db: Option<PathBuf>,
+}
+
+/// Stop wtsexporter copying the media directory it is given into `out_dir`.
+/// After it writes the JSON it copies that directory to `<out_dir>/<its
+/// name>`, unless a directory of that name is already there ("WhatsApp
+/// directory already exists in output directory. Skipping..."). The copy is
+/// never read, because the JSON names each file where it was given, and it
+/// would take as much room in the Scratch Directory as all the backup's
+/// media. So the directory is made, empty, before wtsexporter runs.
+///
+/// # Errors
+///
+/// Returns an error when a forwarded path cannot be resolved or the
+/// directory cannot be made.
+fn keep_media_out_of(out_dir: &Path, args: &WtsexporterArgs) -> Result<()> {
+    let Some(media) = resolve_forwarded_paths(args)?.media else {
+        return Ok(());
+    };
+    let Some(name) = media.file_name().filter(|_| media.is_dir()) else {
+        return Ok(());
+    };
+    let placeholder = out_dir.join(name);
+    std::fs::create_dir_all(&placeholder)
+        .with_context(|| format!("create {}", placeholder.display()))
 }
 
 /// Whether wtsexporter extracts WhatsApp's files from an iPhone backup into

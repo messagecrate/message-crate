@@ -762,7 +762,7 @@ fn a_reply_links_to_the_message_it_quotes_in_the_same_chat() {
         "the quoted message is not in the export"
     );
     assert_eq!(
-        message_of(sam, "From an older export").reply_to,
+        message_of(sam, "Quotes the start of an id").reply_to,
         no_link,
         "the start of an id is not the id"
     );
