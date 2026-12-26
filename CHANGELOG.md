@@ -293,10 +293,10 @@ carry their date on the heading.
 ### Design
 
 - 2026-12-25: **A WhatsApp import reads a newer wtsexporter, and a backup
-  imported before can come in a second time.** The app now downloads
-  release `0.14.0-mc.1` of Message Crate's fork of WhatsApp Chat Exporter,
-  which is the original's 0.14.0 with the fork's sender, member, reaction
-  and group event fields. It brings the original's fixes: captions on
+  imported before can come in a second time.** The app now downloads a
+  release of Message Crate's fork of WhatsApp Chat Exporter that is the
+  original's 0.14.0 with the fork's sender, member, reaction and group
+  event fields. It brings the original's fixes: captions on
   Android videos and documents are kept, the first media message of an
   Android backup has its file, and two security fixes. On an iPhone the id
   of each WhatsApp message is now the whole id, where it was the first 17
@@ -1063,7 +1063,11 @@ carry their date on the heading.
   could not find it. The app now downloads release `0.14.0-mc.3` of Message
   Crate's fork of WhatsApp Chat Exporter, which writes the size WhatsApp
   recorded, and the import uses it where there is no file to measure. A
-  file that is copied still has the size of the file copied.
+  file that is copied still has the size of the file copied. A backup
+  imported before gains the sizes when it is imported again. Two limits:
+  media that wtsexporter itself reports as missing from the backup still
+  gets no attachment, so it has no size either; and **Settings → Storage**
+  adds a recorded size to its totals, though no file is stored.
 - 2026-12-25: **A WhatsApp import with a media folder no longer fails with
   the downloaded wtsexporter.** The app passed the folder to wtsexporter
   with the short option `-m`, and the wtsexporter it downloads stopped at
