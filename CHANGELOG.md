@@ -1048,6 +1048,22 @@ carry their date on the heading.
 
 #### Importing
 
+- 2026-12-26: **A reaction to several WhatsApp photos sent together is no
+  longer lost on an iPhone backup.** Photos and videos sent together are
+  one album, and WhatsApp stores a reaction to the album apart from any one
+  photo. The newer wtsexporter left that reaction out. It is now on the
+  album's first photo or video. In one backup of about 128,000 messages
+  that was 78 of 3,644 reactions. A backup imported before gains these
+  reactions when it is imported again.
+- 2026-12-26: **A WhatsApp attachment with no file has its size.** WhatsApp
+  keeps the size of each photo, video and document with its message, but
+  the import took a size only by measuring the file. An attachment whose
+  file the import could not find, and every attachment of an import that
+  copies no attachment files, had no size, so a search by attachment size
+  could not find it. The app now downloads release `0.14.0-mc.3` of Message
+  Crate's fork of WhatsApp Chat Exporter, which writes the size WhatsApp
+  recorded, and the import uses it where there is no file to measure. A
+  file that is copied still has the size of the file copied.
 - 2026-12-25: **A WhatsApp import with a media folder no longer fails with
   the downloaded wtsexporter.** The app passed the folder to wtsexporter
   with the short option `-m`, and the wtsexporter it downloads stopped at

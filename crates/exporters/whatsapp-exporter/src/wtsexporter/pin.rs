@@ -1,8 +1,9 @@
 //! The wtsexporter release the desktop app downloads, and the SHA-256 of
 //! each platform's file. Only that file counts as wtsexporter in the Tools
-//! Directory (#2692): the app needs the fork's first build whose `key_id`
-//! and `reply` are whole ids on an iPhone, so another build is not a working
-//! copy, and a copy still being written is not the file yet.
+//! Directory (#2692): the app needs the fork's build whose `key_id` and
+//! `reply` are whole ids on an iPhone and whose media messages carry
+//! `file_size`, so another build is not a working copy, and a copy still
+//! being written is not the file yet.
 //!
 //! The desktop app's download (`src-tauri/src/tool_downloads/pins.rs`)
 //! reads its wtsexporter pin from here, so the file the lookup accepts and
@@ -16,9 +17,10 @@
 /// JSON says who sent each message and who is in each group.
 pub const WTSEXPORTER_REPO: &str = "messagecrate/WhatsApp-Chat-Exporter";
 
-/// The fork release pinned, the first on the original's 0.14.0, whose
-/// `key_id` and `reply` are whole ids on an iPhone.
-pub const WTSEXPORTER_RELEASE: &str = "0.14.0-mc.1";
+/// The fork release pinned, on the original's 0.14.0: `key_id` and `reply`
+/// are whole ids on an iPhone, and a media message has `file_size`, the
+/// size WhatsApp recorded for its file.
+pub const WTSEXPORTER_RELEASE: &str = "0.14.0-mc.3";
 
 /// One platform's wtsexporter file in the pinned release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +33,7 @@ pub struct WtsexporterFile {
 
 /// The wtsexporter file for each platform the fork builds for, as
 /// `(os, arch, file)`. The checksums are copied from the release's
-/// `SHA256SUMS` asset, read on 2026-12-25; the app never fetches that file.
+/// `SHA256SUMS` asset, read on 2026-12-26; the app never fetches that file.
 /// The release has a file for Linux on ARM, which the app does not download
 /// yet.
 const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
@@ -40,7 +42,7 @@ const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
         "x86_64",
         WtsexporterFile {
             asset: "wtsexporter_linux_x64",
-            sha256: "e482e327256c29cb6edd3104e1343a18088a80701408196b060cd76d19d77490",
+            sha256: "4e5e2d100a2a1ebd375a0248796f40132a3442e8aa2632fb0b9ecfa532046250",
         },
     ),
     (
@@ -48,7 +50,7 @@ const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
         "x86_64",
         WtsexporterFile {
             asset: "wtsexporter_macos_x64",
-            sha256: "4ef5426d72a560791e383919444f9cdc3047221ced5071a6ee9017624f988e0b",
+            sha256: "e2cfdd77f212d8915ea1a01287b0b7e27e4218eb550aef2882f53d50de28ced5",
         },
     ),
     (
@@ -56,7 +58,7 @@ const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
         "aarch64",
         WtsexporterFile {
             asset: "wtsexporter_macos_arm64",
-            sha256: "952deaadd8b1bdfbff9c307d2efde186b27062dcd8faa1639310af55c2f735cf",
+            sha256: "df665c12b41de2bf50d0fe7acc7c82e59204319c2e02b4d14a4f2cdea0910c13",
         },
     ),
     (
@@ -64,7 +66,7 @@ const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
         "x86_64",
         WtsexporterFile {
             asset: "wtsexporter_win_x64.exe",
-            sha256: "d1cef160acf70f2e7bbe604ca81b4a8626365ff32c86e94fae3a88fc5446d9e8",
+            sha256: "0b0a5577b0eac0e958590477817de0f04aeb7535007440413faec599f6ae4df6",
         },
     ),
     (
@@ -72,7 +74,7 @@ const WTSEXPORTER_FILES: &[(&str, &str, WtsexporterFile)] = &[
         "aarch64",
         WtsexporterFile {
             asset: "wtsexporter_win_arm64.exe",
-            sha256: "134d422bfccbfb0391dadb7cbbace4b437b4126fe102ec2258102582744d601d",
+            sha256: "8d6231a5392ced14e1400543ebae560bffe74ed0c6ce26b20642d469298fb9ff",
         },
     ),
 ];
