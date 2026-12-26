@@ -14,7 +14,7 @@ repository = "https://github.com/messagecrate/message-crate"
 publish = false
 
 # The crypto crates are required at the same 0.x minor versions crabapple
-# 0.4.7 (pinned in `imessage-reader`) requires. Cargo resolves two
+# 0.4.8 (pinned in `imessage-reader`) requires. Cargo resolves two
 # requirements of one 0.x minor to one lockfile entry, so the fixture and
 # crabapple always share each crate's version, and the backup is encrypted
 # by the same primitives the reader decrypts it with. Caret ranges, not `=`
@@ -27,7 +27,7 @@ aes-kw = "0.3.1"
 cbc = "0.2.1"
 pbkdf2 = { version = "0.13.0", features = ["hmac"] }
 plist = "1.9.0"
-rusqlite = { version = "=0.40.2", features = ["bundled"] }
+rusqlite = { version = "=0.41.1", features = ["bundled"] }
 sha1 = "0.11.0"
 sha2 = "0.11.0"
 

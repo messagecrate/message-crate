@@ -500,10 +500,7 @@ fn an_unreadable_database_is_reported_in_the_helpers_words() {
         .run(imessage_ir_exporter::run)
         .unwrap_err();
     let text = format!("{err:#}");
-    assert!(
-        text.contains("not a database") || text.contains("file is not a database"),
-        "{text}"
-    );
+    assert!(text.contains("is not a SQLite database file"), "{text}");
 }
 
 #[test]

@@ -6,9 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use imessage_database::{
-    error::table::TableError, tables::table::get_connection, util::dirs::home,
-};
+use imessage_database::{error::table::TableError, tables::table::get_connection};
 use rusqlite::{Connection, Result};
 
 use crate::log::emit_warning;
@@ -441,7 +439,8 @@ fn kind_of(path: &Path) -> io::Result<Option<fs::FileType>> {
 
 /// Resolve the standard macOS Contacts Sources directory: `~/Library/Application Support/AddressBook/Sources`
 fn macos_sources_dir() -> PathBuf {
-    PathBuf::from(&home())
+    std::env::home_dir()
+        .unwrap_or_default()
         .join("Library")
         .join("Application Support")
         .join("AddressBook")

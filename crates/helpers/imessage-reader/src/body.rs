@@ -1,4 +1,4 @@
-//! Body parse + GUID-based attachment index resolution.
+//! GUID-based attachment index resolution for message bodies.
 
 use std::collections::{HashMap, HashSet};
 
@@ -9,14 +9,6 @@ use imessage_database::tables::{
         models::{AttributedRange, BubbleComponent},
     },
 };
-use rusqlite::Connection;
-
-/// Apply typedstream body when parse succeeds (fills `components` / text).
-pub(crate) fn apply_body(msg: &mut Message, db: &Connection) {
-    if let Ok(body) = msg.parse_body(db) {
-        msg.apply_body(body);
-    }
-}
 
 pub(crate) struct AttachmentResolver {
     by_guid: HashMap<String, usize>,

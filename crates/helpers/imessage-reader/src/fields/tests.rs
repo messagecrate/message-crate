@@ -7,7 +7,6 @@ use imessage_database::{
         text_effects::{style::Style, text_effect::TextEffect},
     },
     tables::messages::models::{AttachmentMeta, AttributedRange, BubbleComponent},
-    util::dates::get_offset,
 };
 
 /// A message row with every field blank, for tests that set a few.
@@ -152,7 +151,7 @@ fn earlier_versions_are_each_parts_history_but_its_final_text() {
         ],
     };
 
-    let versions = build_earlier_versions(&edited, get_offset());
+    let versions = build_earlier_versions(&edited);
     // Apple's epoch, 2001-01-01, in Unix milliseconds.
     let epoch_ms = 978_307_200_000;
     assert_eq!(
@@ -378,13 +377,16 @@ fn an_app_bubble_names_the_app_and_carries_its_data() {
     assert_eq!(value["data"]["title"], "A game");
 }
 
-/// The whole balloon path over an empty database: a plain text is no
+/// The whole balloon path over a database whose `message` table is empty
+/// (the library refuses a database with no such table): a plain text is no
 /// balloon, handwriting and Digital Touch never read the payload, a
 /// poll with no payload is marked unparseable, and an app with no
 /// payload blob falls back to the payloadless shape.
 #[test]
 fn balloon_values_over_a_database_with_no_payloads() {
     let db = Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE message (ROWID INTEGER PRIMARY KEY, payload_data BLOB);")
+        .unwrap();
     let capabilities = Capabilities::determine(&db).unwrap();
 
     assert_eq!(build_balloon_value(&db, &capabilities, &message()), None);

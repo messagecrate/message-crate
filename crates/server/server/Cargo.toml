@@ -36,7 +36,7 @@ libc = "0.2"
 # libsqlite3-sys in a build, so this version moves with rusqlite's
 # (imessage-database pins rusqlite) and must stay inside the range sqlx-sqlite
 # accepts.
-libsqlite3-sys = { version = "0.38", default-features = false, features = ["bundled"] }
+libsqlite3-sys = { version = "0.39", default-features = false, features = ["bundled"] }
 media = { path = "../../libs/media" }
 message-crate-csv = { path = "../../libs/csv" }
 ir = { workspace = true }
