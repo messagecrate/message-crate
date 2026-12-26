@@ -122,32 +122,30 @@ pub(crate) struct MessageJson {
     /// `true` when the message is a sticker.
     #[serde(default)]
     pub sticker: bool,
-    /// The message's id in the backup, shortened on an iPhone: see
-    /// [`Self::full_key_id`].
+    /// The whole id the backup stores for the message, on an iPhone as on
+    /// Android, from the fork's release `0.14.0-mc.1`. `null` for a message
+    /// from WhatsApp's own text export.
     pub key_id: Option<Value>,
-    /// The whole id the backup stores for the message. On an iPhone
-    /// `key_id` is its first 17 characters; on Android the two are equal.
-    /// `null` for a message from WhatsApp's own text export. Absent from a
-    /// JSON that upstream WhatsApp Chat Exporter wrote: only Message Crate's
-    /// fork, `messagecrate/WhatsApp-Chat-Exporter`, writes it, from commit
-    /// 96e6b80 on its `main`.
-    #[serde(default)]
-    pub full_key_id: Option<Value>,
+    /// The whole-id field of the fork's releases before `0.14.0-mc.1`, whose
+    /// `key_id` was the first 17 characters of the id on an iPhone. Only its
+    /// presence is read: [`load_chat_store`] refuses a file that has it,
+    /// because two messages can share such a `key_id`.
+    #[serde(default, rename = "full_key_id")]
+    pub shortened_key_marker: ForkField<Value>,
     /// What the message quotes, when it is a reply: the quoted message's
-    /// `key_id` as wtsexporter writes it.
+    /// whole `key_id`. `null` when the message is not a reply.
     pub reply: Option<Value>,
-    /// The whole id of the quoted message, as its `full_key_id`, on a quoted
-    /// reply; `null` when the message is not a reply. Absent where
-    /// [`Self::full_key_id`] is.
+    /// `true` on a message nobody sent: a group event, a call, or a row
+    /// wtsexporter has no text for.
     #[serde(default)]
-    pub reply_key_id: Option<Value>,
+    pub meta: bool,
     /// The reactions that stand on the message, one entry each: `[]` when
     /// the backup's reaction source was read and the message has none,
     /// `null` when it is not known (the source table is absent, the record
     /// does not decode, or the message comes from an older export or from
     /// WhatsApp's own text export). A withdrawn reaction is already left
     /// out. Absent from a JSON that upstream WhatsApp Chat Exporter wrote:
-    /// only the fork writes it, from release `0.13.0-mc.2`. The fork's
+    /// only the fork writes it. The fork's
     /// `reactions`, a map from the reactor's display name to the emoji on
     /// Android and always empty on an iPhone, is not read: a name is not an
     /// identity.
@@ -173,7 +171,7 @@ pub(crate) struct MessageJson {
     /// group". `null` on every other message, and on an event of a kind the
     /// backup does not state, because the fork guesses none. Absent from a
     /// JSON that upstream WhatsApp Chat Exporter wrote: only the fork writes
-    /// it, from release `0.13.0-mc.2`.
+    /// it.
     #[serde(default)]
     pub group_action: Option<String>,
     /// The id of the member [`Self::group_action`] names, resolved as
@@ -227,24 +225,43 @@ pub(crate) fn load_chat_store(path: &Path) -> Result<ChatStoreFile> {
     let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     let store: ChatStoreFile =
         serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
-    let lacks_fork_fields =
+    // Every chat of the file. A key that starts with `_` is not a chat.
+    let chats = || {
         store
             .iter()
             .filter(|(jid, _)| !jid.starts_with('_'))
-            .any(|(_, chat)| {
-                chat.members.is_absent()
-                    || chat
-                        .messages
-                        .values()
-                        .any(MessageJson::lacks_fork_sender_fields)
-            });
+            .map(|(_, chat)| chat)
+    };
+    let lacks_fork_fields = chats().any(|chat| {
+        chat.members.is_absent()
+            || chat
+                .messages
+                .values()
+                .any(MessageJson::lacks_fork_sender_fields)
+    });
     if lacks_fork_fields {
         bail!(
             "{} has no sender ids, names or group members, so Message Crate's fork of \
              WhatsApp Chat Exporter did not write it. Export the backup again with \
-             wtsexporter from the messagecrate/WhatsApp-Chat-Exporter release 0.13.0-mc.2 \
+             wtsexporter from the messagecrate/WhatsApp-Chat-Exporter release {} \
              or later.",
-            path.display()
+            path.display(),
+            crate::wtsexporter::WTSEXPORTER_RELEASE
+        );
+    }
+    let has_shortened_keys = chats().any(|chat| {
+        chat.messages
+            .values()
+            .any(|message| !message.shortened_key_marker.is_absent())
+    });
+    if has_shortened_keys {
+        bail!(
+            "{} has full_key_id, so a release of Message Crate's fork of WhatsApp Chat \
+             Exporter older than {release} wrote it, and its message ids are shortened on \
+             an iPhone. Export the backup again with wtsexporter from the \
+             messagecrate/WhatsApp-Chat-Exporter release {release} or later.",
+            path.display(),
+            release = crate::wtsexporter::WTSEXPORTER_RELEASE
         );
     }
     Ok(store)
@@ -296,11 +313,16 @@ pub(crate) fn key_string(value: Option<&Value>) -> Option<String> {
     }
 }
 
-/// True when the message quotes another: it names the quoted message by
-/// `reply` or by `reply_key_id`.
-pub(crate) fn is_reply(message: &MessageJson) -> bool {
-    key_string(message.reply.as_ref()).is_some()
-        || key_string(message.reply_key_id.as_ref()).is_some()
+/// The text wtsexporter gives a row it has no text for, such as an iPhone
+/// group event stored as a bare number.
+const UNSUPPORTED_INTERNAL_MESSAGE: &str = "Unsupported WhatsApp internal message.";
+
+/// True when the message is wtsexporter's stand-in for a row it could not
+/// read: nobody sent it and it says nothing, so it is not imported.
+pub(crate) fn is_unsupported_internal_message(message: &MessageJson) -> bool {
+    message.meta
+        && group_action(message).is_none()
+        && matches!(&message.data, Some(Value::String(s)) if s == UNSUPPORTED_INTERNAL_MESSAGE)
 }
 
 /// The fork's text of a group event, or `None` when the message is not

@@ -292,6 +292,17 @@ carry their date on the heading.
 
 ### Design
 
+- 2026-12-25: **A WhatsApp import reads a newer wtsexporter, and a backup
+  imported before can come in a second time.** The app now downloads
+  release `0.14.0-mc.1` of Message Crate's fork of WhatsApp Chat Exporter,
+  which is the original's 0.14.0 with the fork's sender, member, reaction
+  and group event fields. It brings the original's fixes: captions on
+  Android videos and documents are kept, the first media message of an
+  Android backup has its file, and two security fixes. On an iPhone the id
+  of each WhatsApp message is now the whole id, where it was the first 17
+  characters. A row wtsexporter has no text for is skipped and counted in
+  the run summary. Upgrading, below, says what to do about a backup
+  imported before.
 - 2026-10-24: **The owner is now the administrator, `admin`.** Every Message
   Crate has it from the start; the first visit sets its password instead of
   creating an owner, and `set-admin-password` sets or resets it from the
@@ -1037,6 +1048,12 @@ carry their date on the heading.
 
 #### Importing
 
+- 2026-12-25: **A WhatsApp import with a media folder no longer fails with
+  the downloaded wtsexporter.** The app passed the folder to wtsexporter
+  with the short option `-m`, and the wtsexporter it downloads stopped at
+  once with "the program tried to call itself with '-m' argument", so the
+  import failed before it read a message. A wtsexporter installed with
+  `pipx` was not affected. The app now passes the folder as `--media`.
 - 2026-10-25: **Finishing an import no longer holds up the rest of the
   server.** The duplicate check that runs when an import finishes now works
   out which messages to hide first, and only then makes other changes wait
@@ -2105,6 +2122,13 @@ carry their date on the heading.
 
 ### Upgrading
 
+- 2026-12-25: Delete an earlier import of a WhatsApp backup before you
+  import that backup again, or its messages come in a second time. On an
+  iPhone every message is affected, because its id is now the whole id. On
+  Android the messages whose text changed are: a video or document with a
+  caption, and a message that mentions someone. A `result.json` written by
+  an older `wtsexporter` is refused with a message that names the release
+  to use; read the backup again with this build.
 - 2026-10-24: The database is rebuilt empty at this version (the schema
   changed), and the server has no `create-owner` or `reset-owner-password`
   command; run `set-admin-password`. It reads the password from its input,

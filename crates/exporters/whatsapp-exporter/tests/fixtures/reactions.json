@@ -9,7 +9,6 @@
         "timestamp": 1609459200,
         "time": "00:00",
         "key_id": "A1A1A1A1A1A1A1A1A1",
-        "full_key_id": "A1A1A1A1A1A1A1A1A1",
         "data": "Lunch on Friday?",
         "sender": null,
         "sender_jid": null,
@@ -21,7 +20,6 @@
         "caption": null,
         "sticker": false,
         "reply": null,
-        "reply_key_id": null,
         "reactions": {"Sam Example": "👍"},
         "reaction_details": [
           {"emoji": "👍", "from_me": false, "jid": "15555550122@s.whatsapp.net", "lid": null, "timestamp": 1609459260.5},
@@ -33,7 +31,6 @@
         "timestamp": 1609459300,
         "time": "00:01",
         "key_id": "A2A2A2A2A2A2A2A2A2",
-        "full_key_id": "A2A2A2A2A2A2A2A2A2",
         "data": "No reactions here",
         "sender": null,
         "sender_jid": null,
@@ -45,7 +42,6 @@
         "caption": null,
         "sticker": false,
         "reply": null,
-        "reply_key_id": null,
         "reactions": {},
         "reaction_details": []
       },
@@ -72,7 +68,6 @@
         "timestamp": 1609459500,
         "time": "00:03",
         "key_id": "A4A4A4A4A4A4A4A4A4",
-        "full_key_id": "A4A4A4A4A4A4A4A4A4",
         "data": "Reactions not known",
         "sender": null,
         "sender_jid": null,
@@ -84,7 +79,6 @@
         "caption": null,
         "sticker": false,
         "reply": null,
-        "reply_key_id": null,
         "reactions": {},
         "reaction_details": null
       }
@@ -99,8 +93,7 @@
         "from_me": false,
         "timestamp": 1609632000,
         "time": "00:00",
-        "key_id": "3EB0B1B1B1B1B1B1B",
-        "full_key_id": "3EB0B1B1B1B1B1B1B1B1B1B1B1B1B1B1",
+        "key_id": "3EB0B1B1B1B1B1B1B1B1B1B1B1B1B1B1",
         "data": "Who likes this?",
         "sender": "15555550133@s.whatsapp.net",
         "sender_jid": "15555550133@s.whatsapp.net",
@@ -112,7 +105,6 @@
         "caption": null,
         "sticker": false,
         "reply": null,
-        "reply_key_id": null,
         "reactions": {},
         "reaction_details": [
           {"emoji": "👍", "from_me": false, "jid": "15555550144@s.whatsapp.net", "lid": null, "timestamp": 1609632060},

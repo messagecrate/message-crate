@@ -6,8 +6,8 @@ use crate::jid::{
     phone_id_to_e164,
 };
 use crate::read::{
-    ChatJson, MemberJson, MessageJson, ReactionJson, group_action, is_reply, key_string,
-    load_chat_store, media_path, message_text, timestamp_ms, timestamp_secs,
+    ChatJson, MemberJson, MessageJson, ReactionJson, group_action, is_unsupported_internal_message,
+    key_string, load_chat_store, media_path, message_text, timestamp_ms, timestamp_secs,
 };
 use anyhow::{Context, Result};
 use ir::{
@@ -27,8 +27,10 @@ use std::path::{Path, PathBuf};
 
 const EXPORT_SOURCE: &str = message_crate_core::Exporter::Whatsapp.source_id();
 const EXPORT_TOOL: &str = "WhatsApp Chat Exporter";
-/// Pinned documented upstream version (JSON convert path; shell-out may differ).
-pub(crate) const EXPORT_TOOL_VERSION: &str = "0.13.0";
+/// The release of the fork the reader is written for, which is the one the
+/// app downloads. Where the app has no download, such as Linux on ARM, the
+/// `wtsexporter` that ran may be another build.
+pub(crate) const EXPORT_TOOL_VERSION: &str = crate::wtsexporter::WTSEXPORTER_RELEASE;
 
 /// The extra flag `ingest_chat` sets on a group event the fork gave a text,
 /// which [`WhatsappProjection`] writes as an announcement.
@@ -198,6 +200,14 @@ pub(crate) const SKIPPED_CHANNEL_POSTS: Counter = Counter::new(
     "Skipped {n} channel posts",
 );
 
+/// Rows wtsexporter had no text for, skipped
+/// ([`is_unsupported_internal_message`]).
+pub(crate) const SKIPPED_INTERNAL_MESSAGES: Counter = Counter::new(
+    "skipped_internal_messages",
+    "Skipped 1 internal WhatsApp message",
+    "Skipped {n} internal WhatsApp messages",
+);
+
 /// Ingest one WhatsApp chat JSON into a pending conversation (messages +
 /// media), with the conversation's participants.
 fn ingest_chat(
@@ -228,6 +238,10 @@ fn ingest_chat(
     pending.extra.insert("whatsapp_jid".into(), jid.to_string());
 
     for message in chat.messages.values() {
+        if is_unsupported_internal_message(message) {
+            report.bump(SKIPPED_INTERNAL_MESSAGES, 1);
+            continue;
+        }
         let Some(ts_raw) = message.timestamp else {
             report.skipped_invalid_date += 1;
             continue;
@@ -279,10 +293,6 @@ fn ingest_chat(
             extra: {
                 let mut e = BTreeMap::new();
                 e.insert("key_id".into(), key_id_string(message));
-                e.insert(
-                    "full_key_id".into(),
-                    key_string(message.full_key_id.as_ref()).unwrap_or_default(),
-                );
                 if announcement.is_some() {
                     e.insert(IS_ANNOUNCEMENT.into(), "true".into());
                 }
@@ -291,11 +301,8 @@ fn ingest_chat(
                 {
                     e.insert(GROUP_ACTION_JID.into(), named_member_jid.to_string());
                 }
-                if is_reply(message) {
-                    e.insert("is_reply".into(), "true".into());
-                }
-                if let Some(quoted) = key_string(message.reply_key_id.as_ref()) {
-                    e.insert("reply_key_id".into(), quoted);
+                if let Some(quoted) = key_string(message.reply.as_ref()) {
+                    e.insert("reply".into(), quoted);
                 }
                 if let Some(reactions) = reactions_json(message) {
                     e.insert("reactions".into(), reactions);
@@ -556,13 +563,12 @@ fn resolve_media_file(
     let mut candidates: Vec<PathBuf> = Vec::new();
     if hint.is_absolute() {
         candidates.push(hint.to_path_buf());
-    } else if let Some(base) = media_base.and_then(ir::trimmed) {
-        let base_path = Path::new(base);
+    } else if let Some(base_path) = media_base_path(media_base) {
         if base_path.is_absolute() {
             candidates.push(base_path.join(hint));
         }
         for root in media_search_roots {
-            candidates.push(root.join(base_path).join(hint));
+            candidates.push(root.join(&base_path).join(hint));
         }
         for root in media_search_roots {
             candidates.push(root.join(hint));
@@ -581,13 +587,35 @@ fn resolve_media_file(
 /// Allowed roots for media path checks (search roots plus an absolute `media_base`).
 fn allowed_media_roots(media_base: Option<&str>, media_search_roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = media_search_roots.to_vec();
-    if let Some(base) = media_base.and_then(ir::trimmed) {
-        let base_path = Path::new(base);
-        if base_path.is_absolute() {
-            roots.push(base_path.to_path_buf());
-        }
+    if let Some(base_path) = media_base_path(media_base)
+        && base_path.is_absolute()
+    {
+        roots.push(base_path);
     }
     roots
+}
+
+/// A chat's `media_base` as a directory. wtsexporter writes a media
+/// directory it was given by an absolute path as a `file:///` address,
+/// `file:///home/ada/WhatsApp/` or `file:///C:/Users/ada/WhatsApp/`, with
+/// nothing percent-encoded, and each media path relative to it. It drops
+/// every leading slash, so on Windows a network share, `\\nas\backup`, is
+/// written `file:///nas/backup/`. Any other base is a path already.
+fn media_base_path(media_base: Option<&str>) -> Option<PathBuf> {
+    let base = media_base.and_then(ir::trimmed)?;
+    let Some(rest) = base.strip_prefix("file:///") else {
+        return Some(PathBuf::from(base));
+    };
+    // A drive letter starts a Windows path. Anything else lost its leading
+    // slashes: the two of a network share on Windows, the one of a root
+    // elsewhere.
+    if rest.as_bytes().get(1) == Some(&b':') {
+        Some(PathBuf::from(rest))
+    } else if cfg!(windows) {
+        Some(PathBuf::from(format!("//{rest}")))
+    } else {
+        Some(PathBuf::from(format!("/{rest}")))
+    }
 }
 
 /// True when `path` resolves to a location under any of `roots`.
@@ -707,19 +735,16 @@ impl ProjectionHooks for WhatsappProjection {
         ir::trimmed(message.extra_str("key_id")).map(str::to_string)
     }
 
-    /// `full_key_id`, the whole id a reply names in its `reply_key_id`.
-    /// `key_id` is not used: on an iPhone it is a 17-character prefix that
-    /// two messages can share.
+    /// `key_id`, the whole id a reply names in its `reply`.
     fn reply_key(&self, message: &PendingMessage) -> Option<String> {
-        ir::trimmed(message.extra_str("full_key_id")).map(str::to_string)
+        self.vendor_key(message)
     }
 
-    /// A message that quotes another, linked by `reply_key_id` to the message
-    /// of the same chat whose `full_key_id` it equals. A reply from a JSON
-    /// with no `reply_key_id` is still a reply, with no link.
+    /// A message that quotes another, linked by `reply` to the message of
+    /// the same chat whose `key_id` it equals.
     fn reply(&self, message: &PendingMessage) -> Option<PendingReply> {
-        (message.extra_str("is_reply") == "true").then(|| PendingReply {
-            quoted_key: ir::trimmed(message.extra_str("reply_key_id")).map(str::to_string),
+        ir::trimmed(message.extra_str("reply")).map(|quoted| PendingReply {
+            quoted_key: Some(quoted.to_string()),
         })
     }
 
@@ -770,8 +795,8 @@ impl ProjectionHooks for WhatsappProjection {
     /// conversation model has no place for. A reply is not copied here,
     /// because `reply_to` records it on the message. A reply whose quoted
     /// message is not in the export keeps no quoted id: `reply_to` names
-    /// only a message of the same export, and neither the raw `reply` value
-    /// nor `reply_key_id` is stored beside it. Nor is a reaction copied
+    /// only a message of the same export, and the raw `reply` value is not
+    /// stored beside it. Nor is a reaction copied
     /// here: `reactions` records each on the message, and the fork's
     /// name-to-emoji `reactions` map is not read at all.
     fn vendor_fields(
@@ -864,5 +889,52 @@ mod tests {
         fs::write(&src, b"jpeg").unwrap();
         let found = resolve_media_file(rel, Some(media_base), &[root.path().to_path_buf()]);
         assert_eq!(found.as_deref(), Some(src.as_path()));
+    }
+
+    /// wtsexporter was given the media directory by an absolute path, as
+    /// the app always gives it: the base is a `file:///` address and the
+    /// media path is relative to it. Neither search root holds the file.
+    #[test]
+    fn resolve_media_follows_a_file_address_base() {
+        let media = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let rel = "Media/WhatsApp Images/IMG-1.jpg";
+        let src = media.path().join(rel);
+        fs::create_dir_all(src.parent().unwrap()).unwrap();
+        fs::write(&src, b"jpeg").unwrap();
+        let folder = media.path().to_str().unwrap().replace('\\', "/");
+        let base = format!("file:///{}/", folder.trim_start_matches('/'));
+
+        let found = resolve_media_file(rel, Some(&base), &[elsewhere.path().to_path_buf()]);
+
+        assert_eq!(
+            found.map(|p| fs::canonicalize(p).unwrap()),
+            Some(fs::canonicalize(&src).unwrap())
+        );
+    }
+
+    #[test]
+    fn a_file_address_base_is_read_as_a_path() {
+        // No drive letter: a root, or on Windows a network share.
+        let rooted = if cfg!(windows) {
+            "//nas/backup/WhatsApp/"
+        } else {
+            "/nas/backup/WhatsApp/"
+        };
+        assert_eq!(
+            media_base_path(Some("file:///nas/backup/WhatsApp/")),
+            Some(PathBuf::from(rooted))
+        );
+        assert_eq!(
+            media_base_path(Some("file:///C:/Users/ada/WhatsApp/")),
+            Some(PathBuf::from("C:/Users/ada/WhatsApp/"))
+        );
+        assert_eq!(
+            media_base_path(Some("AppDomainGroup-group.net.whatsapp.WhatsApp.shared/")),
+            Some(PathBuf::from(
+                "AppDomainGroup-group.net.whatsapp.WhatsApp.shared/"
+            ))
+        );
+        assert_eq!(media_base_path(Some("  ")), None);
     }
 }

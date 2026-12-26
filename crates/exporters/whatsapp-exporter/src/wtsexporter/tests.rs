@@ -19,6 +19,39 @@ fn android_args(input: &Path, key: Option<&str>) -> WtsexporterArgs {
     }
 }
 
+/// wtsexporter copies the media directory it is given into its output
+/// directory unless a directory of that name is there, so one is made
+/// there, empty, and the backup's media is not copied into the Scratch
+/// Directory.
+#[test]
+fn the_media_directory_is_not_copied_into_the_output_directory() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("WhatsApp")).unwrap();
+    fs::write(dir.path().join("WhatsApp").join("photo.jpg"), b"jpeg").unwrap();
+    let work = tempdir().unwrap();
+    let out = work.path().join("out");
+    fs::create_dir(&out).unwrap();
+
+    keep_media_out_of(&out, &android_args(dir.path(), None)).unwrap();
+
+    let placeholder = out.join("WhatsApp");
+    assert!(placeholder.is_dir());
+    assert_eq!(fs::read_dir(&placeholder).unwrap().count(), 0);
+}
+
+/// A backup with no media directory forwards none, and nothing is made.
+#[test]
+fn an_output_directory_gets_nothing_when_no_media_is_forwarded() {
+    let dir = tempdir().unwrap();
+    let work = tempdir().unwrap();
+    let out = work.path().join("out");
+    fs::create_dir(&out).unwrap();
+
+    keep_media_out_of(&out, &android_args(dir.path(), None)).unwrap();
+
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 0);
+}
+
 /// wtsexporter looks for its default files (`msgstore.db`, `wa.db`, the
 /// key) in one directory. For a file input that is the directory holding the
 /// file, not the directory the app happens to run in.
@@ -135,7 +168,7 @@ fn ios_files_args(db: &Path, contacts: &Path, media: &Path) -> Vec<String> {
         text(db),
         "-w".to_string(),
         text(contacts),
-        "-m".to_string(),
+        "--media".to_string(),
         text(media),
     ]
 }
@@ -173,7 +206,7 @@ fn an_android_command_forwards_every_found_path_and_nothing_else() {
                 text(&crypt),
                 "-w".to_string(),
                 text(&wa),
-                "-m".to_string(),
+                "--media".to_string(),
                 text(&media),
                 "--business".to_string(),
             ],
@@ -283,7 +316,7 @@ fn a_decrypted_iphone_backup_is_read_from_its_files_with_no_backup_flag() {
 /// An iPhone backup is passed with `-b` alone. WhatsApp's own files at
 /// the backup directory's root are left over from an earlier extract there
 /// and are not passed: with the shared directory but no `ChatStorage.sqlite`
-/// at the root, `-m` and `-w` without `-d` make wtsexporter stop with
+/// at the root, `--media` and `-w` without `-d` make wtsexporter stop with
 /// "The message database does not exist".
 #[test]
 fn an_iphone_backup_is_passed_alone_without_the_files_at_its_root() {
@@ -707,7 +740,6 @@ fn every_platform_but_linux_on_arm_has_a_pinned_wtsexporter() {
         );
     }
     assert_eq!(pinned_wtsexporter("linux", "aarch64"), None);
-    assert!(RELEASE_FILE_HINT.contains(&format!("{WTSEXPORTER_REPO} {WTSEXPORTER_RELEASE}")));
 }
 
 /// wtsexporter is always the app's own copy in the Tools Directory.

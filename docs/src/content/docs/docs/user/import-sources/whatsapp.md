@@ -14,7 +14,7 @@ Two things make it hard:
 ## wtsexporter
 
 A WhatsApp import runs `wtsexporter`, from [messagecrate/WhatsApp-Chat-Exporter](https://github.com/messagecrate/WhatsApp-Chat-Exporter), Message Crate's fork of the open-source WhatsApp Chat Exporter.
-The fork is the one used because only it records who sent each group message, the members of each group, and the ids a quoted reply is linked by.
+The fork is the one used because only it records who sent each group message and the members of each group.
 Import refuses a `result.json` that another `wtsexporter` wrote, and names the fork, because without those fields a group message's sender is a name or a number, never both, and the number can be an internal WhatsApp id rather than a phone number.
 
 Each time the desktop app starts, it downloads the fork's pinned release into its Tools Directory, in the background, when it isn't already there.
@@ -111,6 +111,7 @@ When the backup doesn't hold it, Import uses **WhatsApp phone number**, the opti
 - A quoted reply is linked to the message it quotes only when that message is in the same conversation of the same backup, because the reply names it by the id the backup gave it there. A reply whose quoted message isn't there is imported as a reply that names no message.
 - Channel posts aren't imported, because a Channel is a one-way feed from a publisher that nobody can write back to. The run summary counts them, as in `Skipped 3 channel posts`.
 - A group event, such as a member joining or leaving or the group being renamed, is imported as a line in the conversation that says what happened, as in "Ada joined the group". `wtsexporter` writes that line only for the kinds of event the backup states, and an event of any other kind is imported without it.
+- A row `wtsexporter` has no text for, which it writes as "Unsupported WhatsApp internal message.", isn't imported, because nobody sent it. The run summary counts them, as in `Skipped 2 internal WhatsApp messages`.
 - A poll is imported as the message it is, without its question and options, because `wtsexporter` doesn't read them from the backup.
 
 The run itself is the same as in [Import your backup](/docs/user/your-messages/import-your-backup/#start-the-import).
