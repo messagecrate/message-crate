@@ -49,7 +49,7 @@ jobs:
 
       # cargo-nextest runs each mutant's tests; .cargo/mutants.toml says why.
       - name: Install cargo-mutants and cargo-nextest
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
         with:
           tool: cargo-mutants,cargo-nextest
 
