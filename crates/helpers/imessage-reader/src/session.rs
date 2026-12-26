@@ -1,22 +1,20 @@
 //! Session caches (chats, handles, contacts, tapbacks).
 //!
-//! Addresses and chat members come from the reader's own reads of
-//! `handle(ROWID, id, country)` and `chat_handle_join`, never from the handle
-//! cache of `imessage-database`. That cache is built for exports a person
-//! reads: it joins every address of one person into one string, maps handle 0
-//! to "Me", and has no entry for a chat with no handle rows. The library still reads
-//! the chats, the message bodies and the attachments.
+//! Addresses come from the reader's own read of `handle(ROWID, id, country)`,
+//! never from the handle loaders of `imessage-database`. Those are built for
+//! exports a person reads: they group every address of one person, map
+//! handle 0 to "Me", and do not load `country`. The library reads the chats,
+//! each chat's members as `chat_handle_join` lists them, the message bodies
+//! and the attachments.
 
 use std::collections::{BTreeSet, HashMap};
 
 use imessage_database::{
     tables::{
-        capabilities::Capabilities,
-        chat::Chat,
-        messages::Message,
-        table::{Cacheable, ME, UNKNOWN},
+        capabilities::Capabilities, chat::Chat, chat_handle::ChatToHandle, messages::Message,
+        table::ME,
     },
-    util::{dates::get_offset, platform::Platform},
+    util::platform::Platform,
 };
 use rusqlite::Connection;
 
@@ -31,6 +29,10 @@ use crate::{
 /// Setup steps `MailSession::new` runs before any message is read.
 const CACHE_STEPS: u64 = 4;
 
+/// The sender's display name when a received message names no handle the
+/// database knows.
+const UNKNOWN: &str = "Unknown";
+
 /// Apple's `chat.style` for a group conversation.
 const STYLE_GROUP: i64 = 43;
 /// Apple's `chat.style` for a one-to-one conversation.
@@ -39,7 +41,6 @@ const STYLE_ONE_TO_ONE: i64 = 45;
 /// Cached chats, handles, contacts, and tapbacks for one conversion run.
 pub(crate) struct MailSession {
     pub options: ReaderOptions,
-    pub offset: i64,
     pub data_source: DataSource,
     /// What the Messages database's schema holds, which the library's
     /// message and attachment queries are built to.
@@ -75,11 +76,11 @@ impl MailSession {
 
         emit_log("Building cache...");
         options.setup_step(1, CACHE_STEPS, "Caching chats");
-        let chatrooms = Chat::cache(db)?;
+        let chatrooms = Chat::by_rowid(db)?;
         let chat_styles = chat_styles(db);
 
         options.setup_step(2, CACHE_STEPS, "Caching chatrooms");
-        let chat_members = chat_members(db)?;
+        let chat_members = ChatToHandle::participants_by_chat(db)?;
 
         options.setup_step(3, CACHE_STEPS, "Caching participants");
         let Handles {
@@ -96,7 +97,7 @@ impl MailSession {
         let owner = OwnerAddresses::read(db, backup_root.map(|p| p.as_path()));
 
         options.setup_step(4, CACHE_STEPS, "Caching tapbacks");
-        let tapbacks = Message::cache(db)?;
+        let tapbacks = Message::tapbacks_by_target(db, &capabilities)?;
         emit_log("Cache built!");
 
         Ok(Self {
@@ -110,7 +111,6 @@ impl MailSession {
             owner,
             tapbacks,
             options,
-            offset: get_offset(),
             data_source,
         })
     }
@@ -267,18 +267,6 @@ fn country_code(raw: &str) -> Option<String> {
     let raw = raw.trim();
     (raw.len() == 2 && raw.bytes().all(|b| b.is_ascii_alphabetic()))
         .then(|| raw.to_ascii_uppercase())
-}
-
-/// The handle rowids `chat_handle_join` lists for each chat.
-fn chat_members(db: &Connection) -> Result<HashMap<i32, BTreeSet<i32>>, RuntimeError> {
-    let mut statement = db.prepare("SELECT chat_id, handle_id FROM chat_handle_join")?;
-    let rows = statement.query_map([], |row| Ok((row.get::<_, i32>(0)?, row.get::<_, i32>(1)?)))?;
-    let mut out: HashMap<i32, BTreeSet<i32>> = HashMap::new();
-    for row in rows {
-        let (chat_id, handle_id) = row?;
-        out.entry(chat_id).or_default().insert(handle_id);
-    }
-    Ok(out)
 }
 
 /// Apple's `chat.style` by chat rowid. An older database without the

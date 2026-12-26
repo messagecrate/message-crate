@@ -8,6 +8,40 @@ function entry(fields: Partial<AuditEntry> & Pick<AuditEntry, "action">): AuditE
 }
 
 describe("describeAuditEntry", () => {
+  it("names the contacts a change to contacts records by id, never by name", () => {
+    expect(describeAuditEntry(entry({ action: "contact_added", contact_id: 12 }))).toBe(
+      "Contact added by hand (id 12)",
+    );
+    expect(
+      describeAuditEntry(
+        entry({ action: "contacts_trashed", contacts: 3, contact_ids: [3, 5, 9] }),
+      ),
+    ).toBe("Moved 3 contacts to Trash (ids 3, 5 and 9)");
+    expect(
+      describeAuditEntry(entry({ action: "contacts_restored", contacts: 1, contact_ids: [3] })),
+    ).toBe("Restored 1 contact from Trash (id 3)");
+    expect(describeAuditEntry(entry({ action: "contact_deleted", contact_id: 4 }))).toBe(
+      "A contact deleted for good from the Trash (id 4)",
+    );
+    expect(
+      describeAuditEntry(
+        entry({ action: "contacts_merged", contact_id: 5, contacts: 2, contact_ids: [6, 7] }),
+      ),
+    ).toBe("Merged 2 contacts into contact 5 (ids 6 and 7)");
+    expect(
+      describeAuditEntry(
+        entry({ action: "contacts_unmerged", contact_id: 5, contacts: 2, contact_ids: [6, 7] }),
+      ),
+    ).toBe("Unmerged 2 contacts from contact 5 (ids 6 and 7)");
+  });
+
+  it("names the first ten contacts of a large move and counts the rest", () => {
+    const ids = Array.from({ length: 12 }, (_, i) => i + 1);
+    expect(
+      describeAuditEntry(entry({ action: "contacts_trashed", contacts: 12, contact_ids: ids })),
+    ).toBe("Moved 12 contacts to Trash (ids 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more)");
+  });
+
   it("says how a Session ended", () => {
     expect(describeAuditEntry(entry({ action: "session_ended", reason: "replaced" }))).toBe(
       "Session ended by a newer login",
@@ -81,7 +115,7 @@ describe("describeAuditEntry", () => {
       describeAuditEntry(
         entry({
           action: "permissions_changed",
-          actor: "owner",
+          actor: "admin",
           permissions_added: ["import"],
           permissions_removed: ["export", "delete"],
         }),
@@ -89,28 +123,28 @@ describe("describeAuditEntry", () => {
     ).toBe("Permissions changed: allowed import; removed export and delete");
   });
 
-  it("names the attachment size limit the owner set", () => {
+  it("names the attachment size limit the administrator set", () => {
     expect(
       describeAuditEntry(
-        auditEntry({ action: "asset_limit_changed", actor: "owner", asset_max_bytes: 104857600 }),
+        auditEntry({ action: "asset_limit_changed", actor: "admin", asset_max_bytes: 104857600 }),
       ),
     ).toBe("Attachment size limit set to 100 MB");
-    expect(describeAuditEntry(auditEntry({ action: "asset_limit_changed", actor: "owner" }))).toBe(
+    expect(describeAuditEntry(auditEntry({ action: "asset_limit_changed", actor: "admin" }))).toBe(
       "Attachment size limit changed",
     );
   });
 
-  it("names the set of Demo Data the owner added or reset the Demo Account with", () => {
+  it("names the set of Demo Data the administrator added or reset the Demo Account with", () => {
     expect(
       describeAuditEntry(
-        auditEntry({ action: "demo_account_added", actor: "owner", demo_data_size: "medium" }),
+        auditEntry({ action: "demo_account_added", actor: "admin", demo_data_size: "medium" }),
       ),
     ).toBe("Demo Account added with the medium set");
     expect(
       describeAuditEntry(
         auditEntry({
           action: "demo_account_reset",
-          actor: "owner",
+          actor: "admin",
           username: "demo",
           demo_data_size: "large",
         }),
@@ -118,7 +152,7 @@ describe("describeAuditEntry", () => {
     ).toBe("Demo Account reset with the large set");
     expect(
       describeAuditEntry(
-        auditEntry({ action: "demo_account_reset", actor: "owner", username: "demo" }),
+        auditEntry({ action: "demo_account_reset", actor: "admin", username: "demo" }),
       ),
     ).toBe("Demo Account reset");
   });

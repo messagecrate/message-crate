@@ -12,12 +12,12 @@ use chat_db_fixture::ios_backup::{
     Encryption, SystemTempTurn, system_temp_turn, write_messages_backup,
 };
 use chat_db_fixture::listing::{file_names, paths_under};
-use imessage_database::tables::{attachment::Attachment, messages::Message, table::Table};
+use imessage_database::tables::{attachment::Attachment, messages::Message};
 use imessage_reader_protocol::{ExportRequest, Platform, Source};
 use rusqlite::Connection;
 use tempfile::TempDir;
 
-use crate::{body::apply_body, options::ReaderOptions, session::MailSession};
+use crate::{options::ReaderOptions, session::MailSession};
 
 /// A `chat.db` from the fixture crate, in a directory that lives as long as
 /// the value.
@@ -64,7 +64,7 @@ impl FixtureDb {
         MailSession::new(options).expect("a session over the fixture with contacts")
     }
 
-    /// Every message row in the fixture, with its body applied, in rowid
+    /// Every message row in the fixture, with its body decoded, in rowid
     /// order.
     pub(crate) fn messages(session: &MailSession) -> Vec<Message> {
         let db = session.data_source.db();
@@ -75,12 +75,9 @@ impl FixtureDb {
             .expect("message rows")
             .map(|row| row.expect("a message row"))
             .collect();
-        // The stream repeats a row once per attachment join; keep the first.
+        // The stream repeats a row once per chat it is joined to; keep the first.
         out.sort_by_key(|message| message.rowid);
         out.dedup_by_key(|message| message.rowid);
-        for message in &mut out {
-            apply_body(message, db);
-        }
         out
     }
 }
@@ -150,7 +147,6 @@ pub(crate) fn attachment(guid: Option<&str>) -> Attachment {
         is_sticker: false,
         hide_attachment: 0,
         emoji_description: None,
-        copied_path: None,
     }
 }
 

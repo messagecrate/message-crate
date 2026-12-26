@@ -9,6 +9,7 @@ import type { ContactDetail } from "../lib/contactDetail";
 import { keys } from "../lib/queryKeys";
 import { routeQueryKey } from "../lib/routeQueryKey";
 import { focusRingClass } from "../lib/uiStyles";
+import { act } from "../test/act";
 import { advanceToNextFrame, settle, startFakeClock, stopFakeClock } from "../test/fakeTimers";
 import { nth } from "../test/nth";
 import { authModule, testQueryClient } from "../test/providers";
@@ -61,6 +62,7 @@ function detail(id: number, overrides: Partial<ContactDetail> = {}): ContactDeta
     identities: [
       {
         address: `+155501${String(id).padStart(2, "0")}`,
+        identity_type: "phone",
         service: "text_message",
         start_date: "2020-01-01T00:00:00Z",
         end_date: "2024-01-01T00:00:00Z",
@@ -166,6 +168,7 @@ describe("ContactDrawer", () => {
       identities: [
         {
           address: "+15550112",
+          identity_type: "phone",
           service: "text_message",
           start_date: "2021-06-01T00:00:00Z",
           end_date: "2025-01-01T00:00:00Z",
@@ -292,6 +295,22 @@ describe("ContactDrawer", () => {
     expect(screen.getByRole("dialog").getAttribute("aria-busy")).toBeNull();
   });
 
+  it("says a contact on screen is gone when its refetch answers 404 Not Found", async () => {
+    seed(detail(6, { name: "Grace", groups: [] }));
+    render(<ContactDrawer variant="docked" contactId="6" preview={null} onClose={() => {}} />);
+    await settle();
+    expect(screen.getByRole("heading", { name: "Grace" })).toBeInTheDocument();
+
+    // Undo of New Contact, or another window, moved it to the Trash.
+    get.mockRejectedValue(new ApiError(404, "contact not found"));
+    await act(() => client.refetchQueries());
+    await settle();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This contact is no longer in your contacts.",
+    );
+  });
+
   it("says plainly that a contact no longer exists when the server answers 404 Not Found", async () => {
     get.mockRejectedValue(new ApiError(404, "No contact with id 26."));
 
@@ -368,6 +387,7 @@ describe("ContactDrawer", () => {
         identities: [
           {
             address: "+1555000b",
+            identity_type: "phone",
             service: "text_message",
             start_date: "2020-01-01T00:00:00Z",
             end_date: "2024-01-01T00:00:00Z",
@@ -419,6 +439,7 @@ describe("ContactDrawer", () => {
         identities: [
           {
             address: "+1555000b",
+            identity_type: "phone",
             service: "text_message",
             start_date: "2020-01-01T00:00:00Z",
             end_date: "2024-01-01T00:00:00Z",
@@ -504,6 +525,7 @@ describe("ContactDrawer", () => {
         identities: [
           {
             address: "+15550101",
+            identity_type: "phone",
             service: "text_message",
             start_date: "2020-01-01T00:00:00Z",
             end_date: "2024-01-01T00:00:00Z",
@@ -515,6 +537,7 @@ describe("ContactDrawer", () => {
           },
           {
             address: "+15550102",
+            identity_type: "phone",
             service: "text_message",
             start_date: "2020-01-01T00:00:00Z",
             end_date: "2024-01-01T00:00:00Z",
@@ -720,8 +743,8 @@ describe("ContactDrawer", () => {
     get.mockResolvedValue(
       detail(1, {
         identities: [
-          { ...shared, address: "+15550101", service: "text_message" },
-          { ...shared, address: "sam@example.com", service: "email" },
+          { ...shared, address: "+15550101", identity_type: "phone", service: "text_message" },
+          { ...shared, address: "sam@example.com", identity_type: "email", service: "email" },
         ],
         one_to_one_conversations: 0,
         group_conversations: 1,
@@ -922,6 +945,7 @@ describe("ContactDrawer", () => {
       identities: [
         {
           address: "07700900123",
+          identity_type: "phone",
           service: "text_message",
           country_unknown: true,
           start_date: null,

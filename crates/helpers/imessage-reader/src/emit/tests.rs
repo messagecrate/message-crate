@@ -667,6 +667,20 @@ fn an_orphaned_row_and_a_non_imessage_row_are_classified() {
     );
 }
 
+/// A row sent by satellite (`iMessageLite`) is iMessage, a row with no
+/// service is empty, and any other service keeps its own name.
+#[test]
+fn a_satellite_row_is_imessage() {
+    assert_eq!(
+        service_name(&Service::from_name(Some("iMessageLite"))),
+        "iMessage"
+    );
+    assert_eq!(service_name(&Service::from_name(Some("SMS"))), "SMS");
+    assert_eq!(service_name(&Service::from_name(Some("rcs"))), "RCS");
+    assert_eq!(service_name(&Service::from_name(Some("Pager"))), "Pager");
+    assert_eq!(service_name(&Service::from_name(None)), "");
+}
+
 /// The classifier's other branches over a fixture row with its fields
 /// changed: a rename announcement, a location share, a balloon and a
 /// send effect.
@@ -731,7 +745,7 @@ fn announcements_locations_balloons_and_effects_are_classified() {
     let row = classify_row(&session, &slam, "iMessage", false, None);
     assert_eq!(row.text, "Saturday works\n\nSent with Slam");
     assert_eq!(row.send_effect.as_deref(), Some("Sent with Slam"));
-    let fields = imessage_fields(&session, &slam, row, &[]);
+    let fields = imessage_fields(&slam, row, &[]);
     assert_eq!(fields.send_effect.as_deref(), Some("Sent with Slam"));
     assert!(!is_empty(&fields));
 }
@@ -924,12 +938,12 @@ fn a_seconds_stamp_from_an_older_database_reads_the_same_as_a_nanoseconds_one() 
     let session = fixture.session();
     let mut message = FixtureDb::messages(&session).remove(1);
     assert_eq!(
-        timestamp_unix_ms(&message, session.offset),
+        timestamp_unix_ms(&message),
         (1_578_307_260_000, TimePrecision::Milliseconds)
     );
     message.date = 600_000_060;
     assert_eq!(
-        timestamp_unix_ms(&message, session.offset),
+        timestamp_unix_ms(&message),
         (1_578_307_260_000, TimePrecision::Seconds),
         "a seconds stamp from an older database reads the same, in whole seconds"
     );
@@ -945,7 +959,7 @@ fn a_nanoseconds_stamp_keeps_its_milliseconds() {
     let mut message = FixtureDb::messages(&session).remove(1);
     message.date = chat_db_fixture::apple_nanos(600_000_060) + 123_456_789;
     assert_eq!(
-        timestamp_unix_ms(&message, session.offset),
+        timestamp_unix_ms(&message),
         (1_578_307_260_123, TimePrecision::Milliseconds)
     );
 }
@@ -958,11 +972,11 @@ fn a_timestamp_falls_back_to_the_raw_stamp_when_the_date_is_invalid() {
     // Ten trillion seconds before 2001 is outside the range chrono can
     // hold, so `Message::date` fails and the raw stamp is read instead.
     message.date = -10_000_000_000_000;
-    assert!(message.date(session.offset).is_err());
+    assert!(message.date().is_err());
     assert_eq!(
-        timestamp_unix_ms(&message, session.offset),
+        timestamp_unix_ms(&message),
         (
-            (-10_000_000_000_000 + session.offset) * 1000,
+            (-10_000_000_000_000 + MESSAGES_EPOCH_UNIX_SECS) * 1000,
             TimePrecision::Seconds
         ),
         "a time read from the raw stamp is whole seconds"

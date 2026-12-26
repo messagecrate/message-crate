@@ -19,9 +19,9 @@ use imessage_database::{
             Message,
             models::{GroupAction, Service},
         },
-        table::{ME, Table, YOU},
+        table::ME,
     },
-    util::dates::TIMESTAMP_FACTOR,
+    util::dates::{MESSAGES_EPOCH_UNIX_SECS, TIMESTAMP_FACTOR},
 };
 use imessage_reader_protocol::{
     Conversation as ConversationRecord, Deletion, Event, Imessage as ImessageRecord,
@@ -33,7 +33,6 @@ use serde_json::Value;
 
 use crate::{
     attachments_emit::collect_parts_and_attachments,
-    body::apply_body,
     error::RuntimeError,
     fields::{
         balloon_kind_label, balloon_summary, build_balloon_value, build_earlier_versions,
@@ -46,6 +45,9 @@ use crate::{
 /// Report often enough that the message stream does not look frozen on large
 /// backups.
 const MESSAGE_PROGRESS_EVERY: u64 = 1_000;
+
+/// What an announcement calls the owner of the database.
+const YOU: &str = "You";
 
 /// Poll votes and updates: noise that CSV and HTML export skip too.
 fn is_poll_noise(message: &Message) -> bool {
@@ -75,17 +77,13 @@ pub(crate) fn stream_export(session: &MailSession) -> Result<(), RuntimeError> {
     )?;
 
     for message in Message::rows(&mut statement, [])? {
-        let mut msg = message?;
+        let msg = message?;
         seen += 1;
-        // The stream repeats a row once per attachment join; keep the first.
+        // The stream repeats a row once per chat it is joined to; keep the first.
         if msg.rowid == last_row {
             continue;
         }
         last_row = msg.rowid;
-        if !msg.is_edited() && is_poll_noise(&msg) {
-            continue;
-        }
-        apply_body(&mut msg, session.data_source.db());
         if is_poll_noise(&msg) {
             continue;
         }
@@ -141,12 +139,12 @@ pub(crate) fn stream_export(session: &MailSession) -> Result<(), RuntimeError> {
 /// because `Message::date` cuts the time to the second. A smaller stamp is in
 /// seconds, from an older database. A time read from the raw stamp, because
 /// the library could not read the date, is whole seconds either way.
-fn timestamp_unix_ms(message: &Message, offset: i64) -> (i64, TimePrecision) {
+fn timestamp_unix_ms(message: &Message) -> (i64, TimePrecision) {
     let stamp = message.date;
     let nanoseconds = stamp >= 1_000_000_000_000;
-    if let Ok(dt) = message.date(offset) {
+    if let Ok(dt) = message.date() {
         if nanoseconds {
-            let millis = (stamp / 1_000_000).saturating_add(offset.saturating_mul(1000));
+            let millis = (stamp / 1_000_000).saturating_add(MESSAGES_EPOCH_UNIX_SECS * 1000);
             return (millis, TimePrecision::Milliseconds);
         }
         return (dt.timestamp_millis(), TimePrecision::Seconds);
@@ -157,7 +155,7 @@ fn timestamp_unix_ms(message: &Message, offset: i64) -> (i64, TimePrecision) {
         stamp
     };
     (
-        (seconds_since_2001 + offset).saturating_mul(1000),
+        (seconds_since_2001 + MESSAGES_EPOCH_UNIX_SECS).saturating_mul(1000),
         TimePrecision::Seconds,
     )
 }
@@ -166,11 +164,11 @@ fn timestamp_unix_ms(message: &Message, offset: i64) -> (i64, TimePrecision) {
 /// read. `chat.db` stores `date_read` as NULL for an unread row and the
 /// library reads that back as `0`; `Message::date_read` does not treat `0`
 /// as "no date", it returns Apple's epoch, so the raw stamp is checked first.
-fn read_receipt_rfc3339(message: &Message, offset: i64) -> Option<String> {
+fn read_receipt_rfc3339(message: &Message) -> Option<String> {
     if message.date_read == 0 {
         return None;
     }
-    message.date_read(offset).ok().map(|d| d.to_rfc3339())
+    message.date_read().ok().map(|d| d.to_rfc3339())
 }
 
 /// The address of a Messages `handle_id`: that one handle row's `id`. Handle
@@ -303,7 +301,6 @@ fn announcement_text(session: &MailSession, msg: &Message) -> Option<String> {
     let body = match &announcement {
         Announcement::AudioMessageKept => "kept an audio message.".to_string(),
         Announcement::FullyUnsent => "unsent a message!".to_string(),
-        Announcement::Unknown(num) => format!("performed unknown action {num}."),
         Announcement::GroupAction(group) => match group {
             GroupAction::ParticipantAdded(_) => {
                 format!("added {participant_name} to the conversation.")
@@ -438,6 +435,20 @@ fn build_reactions(session: &MailSession, message: &Message) -> Vec<Reaction> {
     sortable.into_iter().map(|(_, _, _, r)| r).collect()
 }
 
+/// The service a row was sent on, as the protocol's `service` names it.
+/// `iMessageLite`, which the library reads as [`Service::Satellite`], is
+/// iMessage sent by satellite, so it is `iMessage`: written as `Satellite`,
+/// no reader knew the word, and the message's transport was unknown
+/// (#3277). A row with no service is empty, and any other service keeps the
+/// name `chat.db` gives it.
+fn service_name(service: &Service<'_>) -> String {
+    match service {
+        Service::Unknown => String::new(),
+        Service::Satellite => Service::iMessage.to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// Chat id, roster and sender fields for one row.
 struct RowContext {
     conversation: ConversationRecord,
@@ -477,10 +488,7 @@ fn resolve_context(session: &MailSession, message: &Message) -> RowContext {
             .and_then(|handle_id| sender(session, handle_id))
     };
 
-    let service = match message.service() {
-        Service::Unknown => String::new(),
-        other => other.to_string(),
-    };
+    let service = service_name(&message.service());
 
     RowContext {
         conversation,
@@ -520,12 +528,12 @@ fn build_record(
     let edits = message
         .edited_parts
         .as_ref()
-        .map(|edited| build_earlier_versions(edited, session.offset))
+        .map(build_earlier_versions)
         .unwrap_or_default();
     let reply_to = reply_to(message, row.tapback.as_ref());
-    let imessage = imessage_fields(session, message, row, &parts);
+    let imessage = imessage_fields(message, row, &parts);
 
-    let (timestamp_unix_ms, time_precision) = timestamp_unix_ms(message, session.offset);
+    let (timestamp_unix_ms, time_precision) = timestamp_unix_ms(message);
     let record = MessageRecord {
         chat_identifier: context.conversation.chat_identifier.clone(),
         guid: message.guid.clone(),
@@ -734,12 +742,11 @@ fn reply_to(message: &Message, tapback: Option<&TapbackFields>) -> Option<ReplyT
 /// Everything Apple-specific the core message fields do not carry. Blank
 /// strings become `None` so the record stays small.
 fn imessage_fields(
-    session: &MailSession,
     message: &Message,
     row: RowKind,
     parts: &[crate::fields::PartRecord],
 ) -> ImessageRecord {
-    let read_receipt = read_receipt_rfc3339(message, session.offset);
+    let read_receipt = read_receipt_rfc3339(message);
     let tapback = row.tapback.as_ref();
     ImessageRecord {
         send_effect: trimmed(row.send_effect),

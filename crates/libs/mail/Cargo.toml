@@ -7,6 +7,7 @@ license = "LicenseRef-FCL-1.0-ALv2"
 [dependencies]
 anyhow = { workspace = true }
 chrono = { workspace = true }
+encodify = { workspace = true }
 mail-builder = { workspace = true }
 mailparse = { workspace = true }
 media = { path = "../media" }

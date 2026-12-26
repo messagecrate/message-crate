@@ -2,11 +2,11 @@
 //!
 //! The record is three tables read as one list. `audit_entries` holds
 //! everything that has no record of its own: sessions, refused logins, the
-//! owner's and holders' changes to accounts, and the server closing an Export
-//! Run nobody closed. Import Runs and Export Runs stay in `imports` and
-//! `exports` and are not copied. [`page`] reads all three in
-//! time order, and adds a `session_ended` entry with the reason `expired` for
-//! each session that ran out with nothing to end it, so expiry needs no write.
+//! administrator's and holders' changes to accounts, and the server closing an
+//! Export Run nobody closed. Import Runs and Export Runs stay in `imports` and
+//! `exports` and are not copied. [`page`] reads all three in time order, and
+//! adds a `session_ended` entry with the reason `expired` for each session that
+//! ran out with nothing to end it, so expiry needs no write.
 //!
 //! An entry is written once. No route changes or deletes one; the only
 //! deletion is [`trim_refused_logins`], for refused logins as a username no
@@ -14,13 +14,13 @@
 //! account keeps its entries and runs ([`prepare_account_deletion`]).
 //! A password, a session token and an API token never enter the trail, and
 //! nothing here says what a message said or which conversation it was in
-//! (`docs/adr/0008-the-owner-holds-no-messages.md`,
+//! (`docs/adr/0008-the-administrator-holds-no-messages.md`,
 //! `docs/adr/0020-the-audit-trail-outlives-the-account.md`).
 //!
 //! An entry keeps the id of the request that wrote it
-//! ([`crate::request_id::current`]), so the owner finds that request's lines
-//! in the server's log by it. An entry written outside a request, by a server
-//! command or the first start's Demo Account build, keeps none (#2276).
+//! ([`crate::request_id::current`]), so the administrator finds that request's
+//! lines in the server's log by it. An entry written outside a request, by a
+//! server command or the first start's Demo Account build, keeps none (#2276).
 //!
 //! A refused login as a username no account holds keeps the username,
 //! trimmed, only when `require_valid_username` accepts it
@@ -53,8 +53,8 @@ pub const UNKNOWN_USERNAME_RETENTION_DAYS: i64 = 90;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AuditAction {
-    /// A login opened a Session: logging in, claiming the Message Crate, or
-    /// registering.
+    /// A login opened a Session: logging in, or setting up the
+    /// administrator.
     LoggedIn,
     /// A Session ended; `reason` says how.
     SessionEnded,
@@ -62,13 +62,13 @@ pub enum AuditAction {
     LoginRefused,
     /// An account was made.
     AccountCreated,
-    /// The owner disabled the account.
+    /// The administrator disabled the account.
     AccountDisabled,
-    /// The owner re-enabled the account.
+    /// The administrator re-enabled the account.
     AccountEnabled,
     /// The account's password was set or changed.
     PasswordSet,
-    /// The owner changed the account's permissions.
+    /// The administrator changed the account's permissions.
     PermissionsChanged,
     /// Every message of the account was deleted for good.
     MessagesDeleted,
@@ -78,18 +78,14 @@ pub enum AuditAction {
     TrashEmptied,
     /// The account was deleted.
     AccountDeleted,
-    /// The owner let strangers create accounts.
-    RegistrationOpened,
-    /// The owner stopped strangers creating accounts.
-    RegistrationClosed,
-    /// The owner changed the attachment size limit; `asset_max_bytes` is the
-    /// new limit.
+    /// The administrator changed the attachment size limit; `asset_max_bytes`
+    /// is the new limit.
     AssetLimitChanged,
-    /// The Demo Account was added where there was none: a build started, by
-    /// the owner, the `reset-demo` command, or the server's first start;
+    /// The Demo Account was added where there was none: a build started, by the
+    /// administrator, the `reset-demo` command, or the server's first start;
     /// `demo_data_size` is the set of Demo Data asked for.
     DemoAccountAdded,
-    /// The Demo Account was reset: a build started, by the owner or the
+    /// The Demo Account was reset: a build started, by the administrator or the
     /// `reset-demo` command, that removes it, with all it holds, and builds it
     /// again; `demo_data_size` is the set of Demo Data asked for.
     DemoAccountReset,
@@ -101,6 +97,24 @@ pub enum AuditAction {
     AddressBookLoaded,
     /// The holder exported the address book.
     AddressBookExported,
+    /// The holder added a contact by hand (New Contact); `contact_id` names
+    /// it.
+    ContactAdded,
+    /// The holder moved contacts to the Trash; `contacts` counts them and
+    /// `contact_ids` names them.
+    ContactsTrashed,
+    /// The holder took contacts out of the Trash; `contacts` counts them and
+    /// `contact_ids` names them.
+    ContactsRestored,
+    /// The holder deleted a contact for good from the Trash, which makes it
+    /// Unknown again; `contact_id` names it.
+    ContactDeleted,
+    /// The holder merged contacts into one; `contact_id` names the contact
+    /// kept, and `contacts` and `contact_ids` the contacts merged into it.
+    ContactsMerged,
+    /// The holder undid a merge; `contact_id` names the contact that was
+    /// kept, and `contacts` and `contact_ids` the contacts taken out of it.
+    ContactsUnmerged,
     /// The server closed a running Export Run as `canceled`, removing its
     /// list of messages; `reason` says why and `export_run_id` names the run.
     ExportRunClosed,
@@ -127,8 +141,6 @@ impl AuditAction {
             Self::ConversationDeleted => "conversation_deleted",
             Self::TrashEmptied => "trash_emptied",
             Self::AccountDeleted => "account_deleted",
-            Self::RegistrationOpened => "registration_opened",
-            Self::RegistrationClosed => "registration_closed",
             Self::AssetLimitChanged => "asset_limit_changed",
             Self::DemoAccountAdded => "demo_account_added",
             Self::DemoAccountReset => "demo_account_reset",
@@ -136,6 +148,12 @@ impl AuditAction {
             Self::ApiTokenDeleted => "api_token_deleted",
             Self::AddressBookLoaded => "address_book_loaded",
             Self::AddressBookExported => "address_book_exported",
+            Self::ContactAdded => "contact_added",
+            Self::ContactsTrashed => "contacts_trashed",
+            Self::ContactsRestored => "contacts_restored",
+            Self::ContactDeleted => "contact_deleted",
+            Self::ContactsMerged => "contacts_merged",
+            Self::ContactsUnmerged => "contacts_unmerged",
             Self::ExportRunClosed => "export_run_closed",
             Self::ImportRun => "import_run",
             Self::ExportRun => "export_run",
@@ -151,12 +169,12 @@ impl AuditAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AuditActor {
-    /// The owner, through Message Crate.
-    Owner,
+    /// The administrator, through Message Crate.
+    Admin,
     /// The account's own holder: the person logged in to it, or a program
     /// holding one of its API tokens.
     Holder,
-    /// A command run on the server, such as `reset-owner-password` or
+    /// A command run on the server, such as `set-admin-password` or
     /// `reset-demo`.
     CommandLine,
     /// The server's first start on a new database, which adds the Demo
@@ -165,8 +183,7 @@ pub enum AuditActor {
     /// The server on its own: removing a Demo Account build that failed, or
     /// a session running out.
     Server,
-    /// Someone at the login card, before any login: a refused login, or a
-    /// stranger creating an account.
+    /// Someone at the login card, before any login: a refused login.
     Anonymous,
 }
 
@@ -174,7 +191,7 @@ impl AuditActor {
     /// The value as the database spells it.
     fn as_str(self) -> &'static str {
         match self {
-            Self::Owner => "owner",
+            Self::Admin => "admin",
             Self::Holder => "holder",
             Self::CommandLine => "command_line",
             Self::StartUp => "start_up",
@@ -185,7 +202,7 @@ impl AuditActor {
 
     fn parse(value: &str) -> Self {
         match value {
-            "owner" => Self::Owner,
+            "admin" => Self::Admin,
             "holder" => Self::Holder,
             "command_line" => Self::CommandLine,
             "start_up" => Self::StartUp,
@@ -194,12 +211,12 @@ impl AuditActor {
         }
     }
 
-    /// The person logged in to `account_id` acting on it: the owner on the
-    /// owner's account, its holder on any other.
+    /// The person logged in to `account_id` acting on it: the administrator
+    /// on the administrator's account, its holder on any other.
     #[must_use]
     pub fn logged_in_as(account_id: i64) -> Self {
-        if account_profile::is_server_owner(account_id) {
-            Self::Owner
+        if account_profile::is_admin(account_id) {
+            Self::Admin
         } else {
             Self::Holder
         }
@@ -217,7 +234,7 @@ pub enum AuditReason {
     /// `export_run_closed`: a new Export took the account's one running
     /// Export Run.
     Replaced,
-    /// `session_ended`: the server ended it, as `reset-owner-password` does.
+    /// `session_ended`: the server ended it, as `set-admin-password` does.
     Revoked,
     /// `session_ended`: it ran out. Never stored: read from a `logged_in`
     /// entry with no end once its expiry has passed.
@@ -428,10 +445,19 @@ pub struct Details {
     /// Attachments deleted for good.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<i64>,
-    /// Contacts: forgotten when the trash was emptied, or written to an
-    /// exported address book.
+    /// Contacts: forgotten when the trash was emptied, written to an
+    /// exported address book, moved to or out of the Trash, or merged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contacts: Option<i64>,
+    /// `contact_added` and `contact_deleted`: the contact. `contacts_merged`
+    /// and `contacts_unmerged`: the contact kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<i64>,
+    /// `contacts_trashed` and `contacts_restored`: the contacts moved.
+    /// `contacts_merged` and `contacts_unmerged`: the contacts merged into
+    /// the one kept or taken out of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_ids: Option<Vec<i64>>,
     /// Identities written to an exported address book.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identities: Option<i64>,
@@ -510,8 +536,8 @@ pub struct AuditEntry {
     /// The API token's label as it was then.
     pub api_token_label: Option<String>,
     /// The API token's masked hint as it was then, such as `mc-api-Sd..mE`.
-    /// Only on the entries about the reader's own account: the owner never
-    /// reads another account's.
+    /// Only on the entries about the reader's own account: the administrator
+    /// never reads another account's.
     pub api_token_hint: Option<String>,
     /// `permissions_changed`: permissions turned on.
     pub permissions_added: Option<Vec<Permission>>,
@@ -535,9 +561,17 @@ pub struct AuditEntry {
     pub attachments: Option<i64>,
     /// Bytes an Import Run uploaded, or an Export Run's attachments total.
     pub bytes: Option<i64>,
-    /// Contacts forgotten when the trash was emptied, or written to an
-    /// exported address book.
+    /// Contacts forgotten when the trash was emptied, written to an
+    /// exported address book, moved to or out of the Trash, or merged.
     pub contacts: Option<i64>,
+    /// `contact_added` and `contact_deleted`: the contact's id.
+    /// `contacts_merged` and `contacts_unmerged`: the id of the contact kept.
+    /// An id only, never the contact's name.
+    pub contact_id: Option<i64>,
+    /// `contacts_trashed` and `contacts_restored`: the ids of the contacts
+    /// moved. `contacts_merged` and `contacts_unmerged`: the ids of the
+    /// contacts merged into the one kept, or taken out of it.
+    pub contact_ids: Option<Vec<i64>>,
     /// Identities written to an exported address book.
     pub identities: Option<i64>,
     /// `address_book_loaded`: `append` or `edit`.
@@ -596,6 +630,8 @@ impl AuditEntry {
             attachments: None,
             bytes: None,
             contacts: None,
+            contact_id: None,
+            contact_ids: None,
             identities: None,
             mode: None,
             contacts_created: None,
@@ -629,7 +665,8 @@ pub struct NewEntry<'a> {
 }
 
 impl<'a> NewEntry<'a> {
-    /// An entry about no account, such as the owner opening registration.
+    /// An entry about no account, such as the administrator changing the
+    /// attachment size limit.
     #[must_use]
     pub fn about_no_account(action: AuditAction, actor: AuditActor) -> Self {
         Self {
@@ -710,10 +747,56 @@ pub async fn record_about(
     Ok(())
 }
 
-/// Record that `actor` is building the Demo Account with the `size` set of
-/// Demo Data, before the build removes the Demo Account it replaces: the
-/// owner's build from Owner Home, the `reset-demo` command and the build
-/// `serve` runs on a new database all record it here, so every reset is
+/// A change the holder made to their contacts, as [`record_contact_change`]
+/// writes it: the contact it is about, and the contacts it moved. Ids only,
+/// never a name, because the Audit Trail says how much and never what.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ContactChange<'a> {
+    /// The contact the change is about: the one added or deleted for good,
+    /// or the one a merge kept.
+    pub contact_id: Option<i64>,
+    /// The contacts the change moved: to or out of the Trash, or into or
+    /// out of the contact a merge kept. Counted as well as named.
+    pub contact_ids: &'a [i64],
+}
+
+/// Write the entry `action` for a change the holder of `account_id` made to
+/// their contacts, stamped `now`. Each route that makes the change calls it
+/// in the change's own transaction, so a change made by Undo or Redo is
+/// recorded as the same change made by hand
+/// (`docs/architecture/rules/contacts-identities-and-messages.md`,
+/// CONTACT-59). Nothing is written when the account does not exist.
+///
+/// The Merge Contacts routes record `contacts_merged` and `contacts_unmerged`
+/// through here, with the contact kept as `contact_id` and the contacts merged
+/// in, or written back, as `contact_ids`.
+///
+/// # Errors
+///
+/// Returns an error when the lookup or the insert fails.
+pub async fn record_contact_change(
+    conn: &mut SqliteConnection,
+    action: AuditAction,
+    account_id: i64,
+    change: ContactChange<'_>,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let moved = (!change.contact_ids.is_empty()).then(|| change.contact_ids.to_vec());
+    let details = Details {
+        contacts: moved
+            .as_ref()
+            .map(|ids| i64::try_from(ids.len()).unwrap_or(i64::MAX)),
+        contact_id: change.contact_id,
+        contact_ids: moved,
+        ..Details::default()
+    };
+    record_about(conn, action, AuditActor::Holder, account_id, details, now).await
+}
+
+/// Record that `actor` is building the Demo Account with the `size` set of Demo
+/// Data, before the build removes the Demo Account it replaces: the
+/// administrator's build from Admin Home, the `reset-demo` command and the
+/// build `serve` runs on a new database all record it here, so every reset is
 /// filed alike (#2977). It is stamped `now`.
 ///
 /// The entry is `demo_account_reset` about the Demo Account when there is
@@ -954,9 +1037,9 @@ pub async fn record_refused_login(
     app: Option<&ConnectingApp>,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    // The owner's Logs panel shows what the Audit Trail shows one account at
-    // a time. The line names the account by its id, never the username
-    // typed: the log holds ids and outcomes only
+    // The administrator's Logs panel shows what the Audit Trail shows one
+    // account at a time. The line names the account by its id, never the
+    // username typed: the log holds ids and outcomes only
     // (`docs/architecture/rules/server-log.md`).
     tracing::warn!(
         account_id = account.map(|(id, _)| id),
@@ -1082,7 +1165,7 @@ pub async fn prepare_account_deletion(
 /// Which entries a read covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
-    /// Every entry: the owner's Audit Trail.
+    /// Every entry: the administrator's Audit Trail.
     All,
     /// The entries about one account, whoever acted.
     Account(i64),
@@ -1323,6 +1406,8 @@ async fn load_entry(conn: &mut SqliteConnection, id: i64) -> Result<Option<Audit
         conversations: details.conversations,
         attachments: details.attachments,
         contacts: details.contacts,
+        contact_id: details.contact_id,
+        contact_ids: details.contact_ids,
         identities: details.identities,
         mode: details.mode,
         contacts_created: details.contacts_created,

@@ -17,11 +17,21 @@ import {
   type HistoryEvent,
   type HistoryStacks,
   historyReducer,
+  type MergedContact,
+  mergeFailureText,
+  notRestoredText,
   type RefusedGroupChange,
+  type TrashMove,
   trashFailureText,
+  trashMove,
   undoneText,
 } from "../lib/contactHistory";
-import { restoreContact, trashContact } from "../lib/serverApi";
+import {
+  mergeContacts,
+  TRASHED_CONTACT_IDS_MAX,
+  unmergeContacts,
+  updateTrashedContacts,
+} from "../lib/serverApi";
 import ContactHistoryToast from "./ContactHistoryToast";
 import {
   type ContactHistory,
@@ -35,9 +45,53 @@ type RunOutcome = {
   done: HistoryAction | null;
   /** What the error banner says about the requests that failed, or null when none did. */
   failure: string | null;
+  /** A sentence the toast adds after the words for `done`, or null. */
+  note: string | null;
 };
 
+/** Send Merge Contacts' merge for `action`, as it first ran and as its redo. */
+function sendMerge(action: Extract<HistoryAction, { kind: "merge" }>) {
+  return mergeContacts(
+    action.target.id,
+    action.merged.map((c) => c.id),
+  );
+}
+
 type RunVars = { action: HistoryAction; direction: HistoryDirection };
+
+/**
+ * Send one Trash move and answer the contacts it moved. All of them go in
+ * one request, which the Audit Trail records as one action; only a move of
+ * more than the server takes at once is sent in parts. The server answers
+ * the contacts that are in the Trash after a move there, those already there
+ * included, and the contacts it took out after a restore. A contact deleted
+ * since the action is in neither, so it alone is reported. A refused part
+ * moved none of its contacts, and the parts after it are still sent.
+ */
+async function sendTrashMove(move: TrashMove): Promise<HistoryContact[]> {
+  const went: HistoryContact[] = [];
+  for (let start = 0; start < move.contacts.length; start += TRASHED_CONTACT_IDS_MAX) {
+    const part = move.contacts.slice(start, start + TRASHED_CONTACT_IDS_MAX);
+    const ids = part.map((c) => c.id);
+    try {
+      const answer = await updateTrashedContacts(
+        move.to === "trash" ? { add: ids } : { remove: ids },
+      );
+      const moved = new Set(move.to === "trash" ? answer.trashed : answer.restored);
+      went.push(...part.filter((c) => moved.has(c.id)));
+    } catch {
+      // Counted by the caller; the parts after it are still sent.
+    }
+  }
+  return went;
+}
+
+/** The part of a Trash move's `action` that went through, or null when none did. */
+function doneTrashAction(action: HistoryAction, went: HistoryContact[]): HistoryAction | null {
+  if (went.length === 0) return null;
+  if (action.kind === "trash") return { kind: "trash", contacts: went };
+  return action;
+}
 
 /**
  * The Undo and Redo stack for actions on the Contacts list, and the toast
@@ -97,23 +151,39 @@ export default function ContactHistoryProvider({ children }: { children: ReactNo
   // show what the run did.
   const runMutation = useRouteMutation<RunOutcome, Error, RunVars>({
     mutationFn: async ({ action, direction }) => {
-      if (action.kind === "trash") {
-        const send = direction === "do" ? trashContact : restoreContact;
-        const went: HistoryContact[] = [];
-        for (const contact of action.contacts) {
-          try {
-            await send(contact.id);
-            went.push(contact);
-          } catch {
-            // Counted below; the rest are still sent.
+      if (action.kind === "merge") {
+        // One request either way, and the server runs it whole or not at all.
+        try {
+          if (direction === "do") {
+            await sendMerge(action);
+            return { done: action, failure: null, note: null };
           }
+          // A contact with no name and nothing left on the target is not
+          // written back, so the undo names only the ones the server restored.
+          const { restored } = await unmergeContacts(action.target.id);
+          const back = new Set(restored);
+          const merged = action.merged.filter((c) => back.has(c.id));
+          const gone = action.merged.length - merged.length;
+          return {
+            done: merged.length > 0 ? { ...action, merged } : null,
+            failure: null,
+            note: gone > 0 ? notRestoredText(gone) : null,
+          };
+        } catch (err) {
+          return { done: null, failure: mergeFailureText(direction, errorText(err)), note: null };
         }
-        const failed = action.contacts.length - went.length;
+      }
+      const move = trashMove(action, direction);
+      if (move) {
+        const went = await sendTrashMove(move);
+        const failed = move.contacts.length - went.length;
         return {
-          done: went.length > 0 ? { kind: "trash", contacts: went } : null,
-          failure: failed > 0 ? trashFailureText(direction, went.length, failed) : null,
+          done: doneTrashAction(action, went),
+          failure: failed > 0 ? trashFailureText(move.to, went.length, failed) : null,
+          note: null,
         };
       }
+      if (action.kind !== "group") return { done: null, failure: null, note: null };
       const op = groupOp(action, direction);
       const went: GroupChange[] = [];
       const refused: RefusedGroupChange[] = [];
@@ -133,10 +203,20 @@ export default function ContactHistoryProvider({ children }: { children: ReactNo
       return {
         done: went.length > 0 ? { ...action, changes: went } : null,
         failure: refused.length > 0 ? groupFailureText(op, went, refused) : null,
+        note: null,
       };
     },
   });
   const run = runMutation.mutateAsync;
+  // Merge Contacts sends its merge itself, so the dialog can show a refusal
+  // with the server's reason and stay open for another try.
+  const runMergeMutation = useRouteMutation<void, Error, Extract<HistoryAction, { kind: "merge" }>>(
+    {
+      mutationFn: async (action) => {
+        await sendMerge(action);
+      },
+    },
+  );
 
   /** Run `work` unless a run is already in flight, with `busy` set while it runs. */
   const exclusive = useCallback(async (work: (gen: number) => Promise<void>) => {
@@ -176,6 +256,26 @@ export default function ContactHistoryProvider({ children }: { children: ReactNo
     [apply, exclusive, run, showToast],
   );
 
+  const mergeContactsAction = useCallback(
+    async (target: HistoryContact, merged: MergedContact[]): Promise<Error | null> => {
+      let refusal: Error | null = null;
+      await exclusive(async (gen) => {
+        const action: HistoryAction = { kind: "merge", target, merged };
+        try {
+          await runMergeMutation.mutateAsync(action);
+        } catch (err) {
+          refusal = err instanceof Error ? err : new Error(String(err));
+          return;
+        }
+        if (gen !== generation.current) return;
+        apply({ type: "push", entry: { id: nextId.current++, action } });
+        showToast(actionText(action), true);
+      });
+      return refusal;
+    },
+    [apply, exclusive, runMergeMutation.mutateAsync, showToast],
+  );
+
   const undoEntry = stacks.undo.at(-1) ?? null;
   const redoEntry = stacks.redo.at(-1) ?? null;
 
@@ -198,12 +298,19 @@ export default function ContactHistoryProvider({ children }: { children: ReactNo
         if (gen !== generation.current) return;
         if (outcome.failure === null) {
           const overtaken = pushes.current !== pushesBefore;
+          // What the undo did is what Redo sends again: an unmerge that left
+          // a contact out redoes the merge without it.
+          const done = outcome.done;
           if (from === "redo") apply({ type: "redone", entry });
-          // An undo that a new action overtook leaves nothing to redo.
-          else apply(overtaken ? { type: "drop", id: entry.id } : { type: "undone", id: entry.id });
+          // An undo that a new action overtook, or that brought nothing
+          // back, leaves nothing to redo.
+          else if (overtaken || !done) apply({ type: "drop", id: entry.id });
+          else apply({ type: "undone", id: entry.id, action: done });
           // The newer action's toast, with its Undo, stays.
           if (!overtaken) {
-            showToast(from === "undo" ? undoneText(action) : actionText(action), false);
+            const words = from === "undo" ? (done ? undoneText(done) : null) : actionText(action);
+            const text = [words, outcome.note].filter(Boolean).join(". ");
+            showToast(text, false);
           }
           return;
         }
@@ -235,6 +342,7 @@ export default function ContactHistoryProvider({ children }: { children: ReactNo
       report,
       push,
       deleteContacts,
+      mergeContacts: mergeContactsAction,
       undo,
       redo,
       clear,
@@ -248,6 +356,7 @@ export default function ContactHistoryProvider({ children }: { children: ReactNo
       report,
       push,
       deleteContacts,
+      mergeContactsAction,
       undo,
       redo,
       clear,

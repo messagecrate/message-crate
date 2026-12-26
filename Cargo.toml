@@ -66,7 +66,11 @@ reqwest = { version = "0.12.25", default-features = false, features = ["rustls-t
 quick-xml = "0.42.0"
 thiserror = "2.0.19"
 mailparse = "0.18.0"
-mail-builder = "1.0.0"
+mail-builder = "2.0.2"
+# mail-builder encodes with encodify but does not export its encoders.
+# `mail` encodes message text and attachments with encodify before
+# mail-builder sees the bytes.
+encodify = "1.0.4"
 
 [workspace.lints.rust]
 missing_docs = "warn"
@@ -98,6 +102,3 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
-
-[patch.crates-io]
-sqlx-sqlite = { path = "vendor/sqlx-sqlite" }

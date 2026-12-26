@@ -236,9 +236,9 @@ never makes a phone number anything else. A phone number is a phone number on
 any service, including one the model does not know, and a sender the header
 does not list over such a service is typed by its shape. Why: identities of
 one address are linked as siblings only when their types are equal. A number
-typed `other` because its message came over an unknown service, such as Apple
-Messages by satellite, became a second identity on a new contact with no
-name, and the real contact's counts left the message out
+typed `other` because its message came over an unknown service, as Apple
+Messages by satellite did before it was read as iMessage, became a second
+identity on a new contact with no name, and the real contact's counts left the message out
 ([#1144](https://github.com/messagecrate/message-crate/issues/1144)).
 
 ## CONTACT-15 One number is one person on every service
@@ -322,7 +322,7 @@ country: the same digits are another number there. The bare identity shows
 
 The archive, when the source names the phone's country. SMS Backup+ does not.
 Apple's `chat.db` does, in the `country` column of its `handle` table (`us`,
-`gb`), and Message Crate reads it: `imessage-database` 4.3.0's `Handle` does
+`gb`), and Message Crate reads it: `imessage-database` 5.0.1's `Handle` does
 not load the column, so the Apple Messages Reader reads it with its own
 query, and the conversation file carries it per identity, as a participant's
 `country` and a message's `sender.country`. Staging keys a number written
@@ -786,11 +786,12 @@ a copy whose text no longer matches, where no search finds it
 
 `POST /v1/imports/{id}/batches` stores its messages and leaves the dedupe to
 the run's end, so the duplicates a run brings are shown while it is open.
-Why: each dedupe works over the whole account and holds the write lock, so
-one after every batch made an import of many batches into a large account
-rehash the account once per batch, while every other write waited. No dedupe
-scoped to a batch gives the full one's result, because the rank in CONTACT-41
-reads the open run's growing message count and the account's source order
+Why: each dedupe works over the whole account, so one after every batch
+makes an import of many batches into a large account rehash the account once
+per batch, and each dedupe still takes the write lock to write what changed
+(CONTACT-60). No dedupe scoped to a batch gives the full one's result,
+because the rank in CONTACT-41 reads the open run's growing message count
+and the account's source order
 ([#2040](https://github.com/messagecrate/message-crate/issues/2040)).
 
 ## CONTACT-41 Which copy is shown
@@ -1102,3 +1103,246 @@ and discards trashed ones. Staging and promote run in one transaction, and a
 failure in either rolls both back. Why: a trashed contact's name and Contact
 Groups are gone for good once discarded, and a contact made for an import
 that brought no messages is clutter the person never asked for.
+
+## CONTACT-56 A conversation is named by the service its messages were sent on, and `unknown` is a fault
+
+The `service` the server sends for a conversation comes from the transports
+its messages carry (`messages.service`), never from the import sources they
+came from (`ConversationService::of_transports` in `db/conversations.rs`).
+`sms`, `imessage` and `rcs` are `text_message`, and `whatsapp` is
+`whatsapp`: the values an identity's service takes. Each other transport the
+conversation file names (`discord`, `signal`, `telegram`, `slack`) is its own
+value. Every message counts, a hidden duplicate included.
+
+The answer is `unknown` when a message's transport is `unknown`, NULL or a
+word the file does not name, and when the messages belong to two services.
+Neither is a default. Every exporter writes a transport on every message, and
+writes `unknown` only when the source gives none it can read, so each one is
+a fault. An import whose added messages make a conversation `unknown`
+writes a warning to the server's log. The warning names the conversation,
+the transports and sources of the messages that import added, and the
+Import Run (`warn_of_unknown_services` in `imports_api/promote.rs`). A later
+import that adds only well-formed messages to a conversation that is
+`unknown` already is not named, because the fault is not its own. The web
+app shows the conversation as "Unknown".
+
+Why: named from the sources, a conversation took the id of the backup it came
+from. A source that holds texts and WhatsApp chats alike, such as iMazing,
+names no service, so a group conversation from it showed no service, and so
+did one fed by two sources. A new exporter's source id reached the screen
+capitalized until someone listed it in the web app
+([#3277](https://github.com/messagecrate/message-crate/issues/3277)). Every
+message already says what carried it, so the sources added nothing but a list
+to keep.
+
+Rejected: reading `unknown` as Text Message, or hiding it. Either one keeps
+an exporter that writes a value it could not read from ever being noticed,
+and puts a WhatsApp conversation under Text Message without a word. Also
+rejected: falling back to a one-to-one conversation's participant's service,
+which the web app did, because it hid the same fault.
+
+## CONTACT-57 A contact merge can be undone until the next merge
+
+Merge Contacts on the Contacts list makes two to ten contacts one
+(`POST /v1/contacts/{id}/merge`, `db/contact_merges.rs`). The person picks
+the name the merged contact keeps, and the contact that owns it is the
+target: it keeps its id, name and origin. Each other contact's identities
+move to the target as they are, its Contact Group memberships join the
+target's (a group both were in stays one row), and its Import Run records
+move to the target, which keeps the more consequential reason when one run
+has a record of both. The other contact then leaves every list, search and
+export, and its page answers `404 Not Found`. No conversation, participant,
+message, reaction or content key changes, because each is kept by identity
+and no identity changes, so no duplicate pass runs. Why: the identity merge
+of CONTACT-20 joins two spellings of one number into one identity, and this
+merge joins people, whose identities stay distinct.
+
+A contact in the Trash, or one holding one of the account's own identities
+(CONTACT-48), is refused with `409 Conflict`, and nothing changes. A contact
+the last merge took is no contact of the account's any more: named as the
+target it answers `404 Not Found`, and named in `from` it is an id that
+names no row the caller holds, `422 Unprocessable Entity` (`http-api.md`,
+API-33). A merge needs the `delete` permission, and the Demo Account is
+refused every merge, because the next merge deletes for good
+(`http-api.md`, API-83 to API-85). Rejected: a merge with no permission
+beyond the Session, which let an account the administrator kept from
+deleting delete contacts for good by merging twice.
+
+The merge keeps what it took: each merged contact's row, the identities it
+held, the Contact Groups it was in and its Import Run records, beside what
+the target had before. An account keeps only its most recent merge. The
+next merge drops it, and the contacts it took are then gone for good; by
+then they hold nothing but their names, because their identities,
+memberships and records are on the target. This is the one deletion for
+good that does not go through the Trash. Undo (`POST
+/v1/contacts/{id}/unmerge`) writes each merged contact back under its own
+id, with its name, Contact Groups and Import Run records, and with each
+identity it held that is still on the target; one the person moved
+elsewhere since stays there. The target keeps what was its own before the
+merge and loses what only the merge gave it. A contact with no name that
+gets no identity back stays gone, because nothing could reach it
+(CONTACT-1). The undo answers the contacts it wrote back, so the screen says
+which came back and Redo merges only those.
+
+Why: a contact merge joins records the person picked, and nothing it moves
+is keyed by contact, so it can be taken back exactly. The dialog exists to
+choose the name, not to ask whether. Rejected: the identity merge's
+`409 Conflict` until `merge: true` (`http-api.md`, API-27), which asks
+because only the server knows two numbers are one and that merge cannot be
+undone; keeping every merge undoable, which would keep every merged contact
+for good for an act a person finishes in one sitting; and keeping a merged
+contact's row in `contacts`, marked as merged, because every query that
+reads contacts would need a second filter beside the Trash's, and one that
+missed it would show a merged contact. `contacts.id` is `AUTOINCREMENT`
+instead, so a merged contact's id is never handed to another contact and
+Undo can write it back.
+
+At most ten contacts merge at once: the menu item is disabled past ten
+checked, and the route refuses a `from` list that makes more than ten with
+the target with `422 Unprocessable Entity`, so the cap holds for any client.
+Why: a real merge is two to four rows of one person (the iPhone contact, the
+Android one, a WhatsApp number, an email address). A larger selection is
+almost always a slip of Shift + click or Select all, and refusing it beats
+an undo that lasts only until the next merge.
+
+The way back is Undo Merge Contacts on the Contacts list's menu, with the
+toast's Undo and Ctrl+Z, in the browser session that made the merge. The
+contact page shows no Unmerge. Why: merging is rare, and a person who starts
+it finishes in the same sitting: they merge, or they undo and abandon it. So
+nothing more is built for the way back, nothing that survives a reload or
+reaches another device; the server keeps the merged contacts until the next
+merge only so that Undo can work. Rejected: an Unmerge button and a "Merged
+from" line on the target's page, a second control for the same act.
+
+## CONTACT-58 New Contact refuses an identity another contact holds, and offers no merge
+
+New Contact on the Contacts list adds one contact under the logged-in
+account: a name, which it needs, and zero or more identities, each on its
+service and typed by CONTACT-9. It is `POST /v1/contacts` with a JSON body.
+A contact with a name and no identity is allowed, and the list shows it by
+its name alone, the mirror of a contact with an identity and no name. It is
+Unknown by CONTACT-3, because nothing reaches it yet. An identity that is on
+another contact, named or nameless, in the Trash or not, is refused with
+`422 Unprocessable Entity`, one sentence per identity naming the contact that
+holds it, and nothing is created. So is one of the account's own identities,
+which is on no contact (CONTACT-46). The person removes the identity from
+the form or goes to the contact that holds it. New Contact moves only the
+identities it is given, as the contact drawer does (CONTACT-15), and the
+Demo Account is refused it by its id. Why: the contact was never created, so
+there is nothing to merge yet. A refusal that names the holder leaves the
+person both ways forward, and Merge Contacts joins two contacts once both
+exist. Rejected: `409 Conflict` with a confirmed merge, the shape of API-27,
+which joins records that already exist; and taking the identity freely from a
+nameless holder, as an edit in the contact drawer does, because the
+maintainer settled the refusal for every holder (#3245).
+
+## CONTACT-59 The Audit Trail records what adds, removes or replaces contacts, and no edit
+
+The Audit Trail records an address book load, a contact added by hand
+(`contact_added`), contacts moved to the Trash and out of it
+(`contacts_trashed`, `contacts_restored`), a contact deleted for good
+(`contact_deleted`) and the Trash emptied, and a merge of contacts and its
+undo (`contacts_merged`, `contacts_unmerged`). Each entry is one action as
+the person took it, with a count and contact ids, never a name or message
+text: Delete Contacts on three rows is one `contacts_trashed` entry with
+`contacts` 3 and the three ids, and its undo is one `contacts_restored`
+entry. A merge entry names the contact kept as `contact_id` and the merged
+ones as `contact_ids`: the contacts merged in, or the ones an undo wrote
+back (CONTACT-57). The route that makes the change
+writes the entry in the change's own transaction, so a change made by Undo
+or Redo is recorded as the same change made by hand. Undo and Redo get no
+entry of their own. A request that changes no contact, such as moving a
+contact already in the Trash there again, writes no entry. Neither does an
+undo of a merge that writes no contact back (CONTACT-57), though it still
+takes from the target the Contact Groups and Import Run records only the
+merge gave it, and drops the merge: those are bookkeeping, and no contact
+came or went (#3307). An address book load that creates, changes and
+deletes no contact, such as the export loaded straight back, writes no
+`address_book_loaded` entry, and Empty Trash on a Trash that holds nothing
+writes no `trash_emptied` entry (#3311). Empty Trash on a Trash that holds
+only conversations still writes its `trash_emptied` entry, because it
+deletes them for good. Deleting one conversation for good from the Trash is
+recorded the same way, as `conversation_deleted`. Delete Contacts
+sends its contacts in one request, `PATCH /v1/trash/contacts`, so the trail
+sees one action. That route takes at most 10000 ids in a list, and a larger selection
+is sent, and recorded, in parts of that size. A rename, an identity added, swapped or
+taken off in the contact drawer, a country picked, a Contact Group
+membership change, and a Contact Group created, renamed or deleted get no
+entry. Why: the trail records what removes or replaces contact data, and an
+addition, so the person can see what came and went. A merge is recorded
+because the next merge deletes the merged rows for good. An edit changes a
+name or a link the person can see and change back on the same screen.
+Rejected: one entry per contact for a bulk change, which buries one action
+under hundreds of rows; and entries for every edit, which would bury the
+deletions they exist to show (#3241).
+
+## CONTACT-60 The dedupe works out its flags without the write lock, and writes only what changed
+
+The full dedupe (CONTACT-39) reads the account and works out every content
+key and every duplicate flag without holding the write lock (`plan_dedupe`
+in `dedupe.rs`). It then takes the lock and checks that nothing it read has
+changed. When nothing has, it writes only the content keys and flags that
+differ from the stored ones, in one transaction (`apply_plan`): it clears
+each stored flag it no longer sets, and writes each flag that is new or
+points at another message. Every other row is left as it is.
+
+What it checks is `accounts.dedupe_input_writes`, a count that triggers in
+`schema/sql/messages.sql` raise on each row written to what the dedupe reads
+for that account: a message, conversation, participant, attachment or
+identity added, removed or changed, and an identity added to or taken off
+the account's own. A trigger on an update names only the columns the dedupe
+reads, so a Preview or Thumbnail the media pass makes, a login and another
+account's import count nothing. The dedupe reads the count before its first
+read and again once it holds the lock. The stored flags are read under the
+lock, so a write to `duplicate_of` is not counted. That read names
+`ix_messages_duplicate_of` with `INDEXED BY` (`duplicate_flags` in
+`db/dedupe.rs`), so it reads only the flagged rows even on a new database
+with no `ANALYZE` statistics, where SQLite would otherwise read every
+message of the account through its conversations, under the lock
+([#3256](https://github.com/messagecrate/message-crate/issues/3256)).
+
+When the count has moved, the pass writes nothing, lets the lock go, and
+works the keys and flags out again from the start. After three attempts that
+each saw a write, it works them out a fourth time with the lock held from its
+first read, so it always ends.
+
+Why: the reads are most of the pass, and every other writer, a login
+included, waits 15 seconds for the lock before it answers `database-busy`
+(`http-api.md`, API-60). On the large Demo Account (636,594 messages, 8,450
+hidden) the pass held the lock about 9 s on a fast machine and about 75 s on
+a CPU slowed five times. Working the flags out first holds it 0.01 s on the
+fast machine and 0.1 s on the slow one for a run that changes no flag, and
+about 1 s on the fast machine for one that rewrites 61,168 content keys and
+shows 1,222 hidden copies. Working them out again is rare: no batch of the
+account's own run can land while the run ends, because `end_run` holds the
+account's import lock, so the count moves only for a person's edit of the
+same account, such as deleting messages for good or giving a phone number
+its country, or for one of the server's own commands
+([#3256](https://github.com/messagecrate/message-crate/issues/3256),
+[#3263](https://github.com/messagecrate/message-crate/issues/3263)).
+
+Turned down:
+
+- A count of the account's messages with their highest id. It misses every
+  change in place, and each of these changes a content key: an edited text,
+  an attachment given its file, a participant added to a group, a phone
+  number given its country.
+- SQLite's `PRAGMA data_version`, which moves on every commit by another
+  connection. The media pass commits once per Asset, so a run that ends
+  while an earlier run's media pass works would never apply what it worked
+  out without the lock, and would hold the lock for the whole pass every
+  time.
+- Reading again under the lock what the pass read, and comparing. Those
+  reads are the time the change takes out from under the lock.
+- Raising the count in each writer's code instead of in triggers. A writer
+  added later without it would let a pass apply flags worked out from rows
+  that changed under it, and nothing would say so. A trigger costs about
+  0.3 µs for each message row an import writes: 600,000 inserts took 0.38 s
+  with one and 0.19 s without, which is about 12 ms of the 1.8 s a full
+  16 MiB batch holds the lock.
+- Failing the completion when the count moved, so the client completes
+  again. The pass can always end by holding the lock from its first read,
+  and a failed completion is an error the person sees.
+- Clearing every flag of the account and writing them all again. That
+  writes each hidden copy twice under the lock on every run, though most
+  runs change few flags.
